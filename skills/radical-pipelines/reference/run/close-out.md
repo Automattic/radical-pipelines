@@ -28,9 +28,10 @@ When the pull request already exists, update its description the same way.
 Consult the **Artifact storage** convention for the remotes and the upstream branch and commit formats, then:
 
 1. Generate a clean branch name for `upstream` from the upstream branch format — separate from the fork branch — and create the branch at `upstream`'s main branch.
-2. Apply the net change (`state.md` § Terms) to the clean branch and commit in the upstream format. When it does not apply cleanly, bring the artifact base branch up to date with `upstream`'s main branch and merge it into the pipeline branch, aborting a merge that conflicts; run the loop until the frontier is `complete`, and start again from step 1. When the same net change fails again, stop and tell the owner.
-3. Push the clean branch directly to `upstream`.
-4. Open the pull request in `upstream` from that clean branch. Its source branch lives in `upstream`, not in the fork — viewers of the pull request never see the fork.
+2. For each non-merge commit from the merge-base (`state.md` § Terms) to the pipeline tip, oldest first, cherry-pick onto the clean branch only its changes outside the pipelines folder, with its message in the upstream commit format; skip a pick that changes nothing. When a pick conflicts exactly as a later base-branch merge of the pipeline branch did, resolve it as that merge did; abort any other conflicting pick.
+3. When a pick was aborted, or the clean branch does not change `upstream`'s main branch by exactly the net change, bring the artifact base branch up to date with `upstream`'s main branch and merge it into the pipeline branch, aborting a merge that conflicts; run the loop until the frontier is `complete`, delete the clean branch, and start again from step 1. When the same net change fails again, stop and tell the owner.
+4. Push the clean branch directly to `upstream`.
+5. Open the pull request in `upstream` from that clean branch. Its source branch lives in `upstream`, not in the fork — viewers of the pull request never see the fork.
 
 ### Merge the pull request
 
