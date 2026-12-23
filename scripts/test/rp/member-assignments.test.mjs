@@ -120,6 +120,17 @@ describe("a guardrail that runs once, in a review", () => {
     lacks(assignmentOf(lines, "reviewer-b"), `suite — ${record}`);
   });
 
+  it("is run by the first member listed, not the first by name", () => {
+    reviewing({ ...once(["reviewer"]), councils: { reviewer: [member("b"), member("a")] } });
+    const lines = apply(), record = join(councilFolder("reviewer"), "checks/1");
+    assert.deepEqual(woken(lines), ["reviewer-b", "reviewer-a"]);
+    assert.equal(JSON.parse(readFileSync(join(record, "check.json"), "utf8")).text, `Run \`suite ${worktreeAt("demo-review-b")}\`.`);
+    has(assignmentOf(lines, "reviewer-b"), `suite — ${record}`);
+    has(assignmentOf(lines, "reviewer-a"), `suite — run by b: ${record}`);
+    assert.equal(answer(lines, "reviewer-a", "Position.\n").status, 0);
+    assert.match(answer(lines, "reviewer-b", "Position.\n").stderr, /suite has no outcome/);
+  });
+
   for (const [says, again] of [["passed", false], ["failed", true], ["blocked", true]])
     it(`that ${says} is ${again ? "" : "not "}run again in a new round on the same files, and is once they change`, () => {
       reviewing(once(["reviewer"]));

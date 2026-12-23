@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
-  DESIGN, P, PIPELINE, SPEC, abs, apply, certification, check, commitAll, configure, frontier, git, landRole, pipeline, plan, read, remove, root, run, thread, turnRecord, useRepo, write, writeFile,
+  DESIGN, P, PIPELINE, SPEC, abs, apply, certification, check, commitAll, configure, frontier, git, landRole, pipeline, plan, read, remove, root, run, thread, turnRecord, useRepo, wakeOf, write, writeFile,
 } from "./fixture.mjs";
 import { answer, commandOf, converse, councilFolder, draftIn, gitIn, hold, member, postDraft, say, woken } from "./seats.mjs";
 
@@ -256,6 +256,23 @@ describe("landing a confirmed draft", () => {
     assert.equal(landRole("reviewer"), "superseded reviewer threads/1-reviewer-implementer-implementation\n");
     assert.deepEqual([refs(), onTip("threads/1-reviewer-implementer-implementation/1/log.txt")], [before, "By hand.\n"]);
   });
+
+  // What a commit made under the round of an approval changes, and whether the approval then stands.
+  for (const [what, path, stands] of [["code", "src/new.js", false], ["nothing outside the pipeline", P("notes-of-a-person.txt"), true]])
+    it(`of an approval whose pipeline branch moved under its round, changing ${what}, ${stands ? "certifies it" : "leaves it uncertified, and the council reviews what changed"}`, () => {
+      review();
+      converse({ ...COMMIT, "messages/1.md": "open implementation\nI would merge it.\n", "messages/2.md": "close new approved\n" });
+      const reviewed = head();
+      writeFile(path, "export const n = 2;\n");
+      const moved = commitAll("made while the council reviewed"), approval = "threads/1-reviewer-implementer-implementation.md";
+      assert.equal(landRole("reviewer"), stands ? "hook phase-completed 4\n" : "");
+      assert.match(onTip(approval), /^status: approved$/m);
+      assert.deepEqual([certification(approval)?.members ?? null, frontier()], stands ? [["a", "b"], ["complete"]] : [null, ["review"]]);
+      if (stands) return;
+      const lines = apply();
+      assert.deepEqual(woken(lines), ["reviewer-a", "reviewer-b"]);
+      assert.equal(readFileSync(join(wakeOf(lines, "reviewer-a").assignment, "../reviewer.diff"), "utf8"), git(root, "diff", reviewed, moved, "--", ".", ":(exclude).pipelines"));
+    });
 
   it("that stops leaves every branch, worktree, and the round as they were, and runs again", () => {
     answering();

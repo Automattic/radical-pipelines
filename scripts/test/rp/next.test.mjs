@@ -283,10 +283,8 @@ describe("rp next", () => {
     const misuses = [
       [["next", "--ref", "HEAD"], /^rp: next: unknown option: --ref$/m],
       [["next", "--role", "implementer"], /^rp: next: unknown option: --role$/m],
-      [["next", "--members", "a,b"], /^rp: next: unknown option: --members$/m],
       [["next", "x"], /^rp: next: unexpected argument: x$/m],
       [["land", "--role", "implementer", "--at", "HEAD"], /^rp: land: unknown option: --at$/m],
-      [["land", "--role", "implementer", "--members", "a"], /^rp: land: unknown option: --members$/m],
       [["land", "--apply"], /^rp: land: unknown option: --apply$/m],
       [["land"], /^rp: land: --role <role> is required\nusage: node rp\.mjs land <pipeline folder> --role <role>$/m],
       [["land", "--role", "nobody"], /^rp: land: --role names no role: nobody$/m],

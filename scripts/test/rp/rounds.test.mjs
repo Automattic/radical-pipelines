@@ -131,6 +131,25 @@ describe("a round under way", () => {
   useRepo("origin");
   const SPEC_DRAFT = { ...COMMIT, ...files(SPEC, "# Spec\n") };
 
+  it("changes nothing more when its plan is applied again: at every step, before and after each of its seats, and at its landing", () => {
+    pipeline(0, { councils: COUNCILS, guardrails: { suite: { text: "Run `suite`.", profiles: ["spec-producer"], once: true } } });
+    const record = join(councilFolder("spec-producer"), "checks/1"), asked = [];
+    const applyAgain = () => { const before = everything(); apply(); assert.deepEqual(everything(), before, asked.at(-1)); };
+    // A merge with open blocks, settled; the settled draft talked about, revised, and confirmed.
+    const answers = { "spec-producer-b": { 5: "An objection.\n" }, "spec-producer-secretary": { 2: { open: true } } };
+    const lines = converse((step) => ({ ...COMMIT, ...files(SPEC, `# Spec ${step}\n`) }), (seat, step) => {
+      asked.push(`${step} ${seat}`);
+      applyAgain();
+      for (const at of [record, record.replace(/1$/, "2")]) if (existsSync(at)) put(join(at, "outcome.md"), "passed\n");
+      return answers[seat]?.[step];
+    });
+    const members = (step) => ["a", "b"].map((id) => `${step} spec-producer-${id}`), secretary = (step) => `${step} spec-producer-secretary`;
+    assert.deepEqual(asked, [...members(1), secretary(2), ...members(3), secretary(4), ...members(5), ...members(6), secretary(7), ...members(8)]);
+    assert.ok(lines.includes("land spec-producer"));
+    applyAgain();
+    assert.equal(landRole("spec-producer"), "hook phase-completed 1\n");
+  });
+
   it("comes before the frontier, whose line stays the one it opened on, and reads the pipeline as it was", () => {
     pipeline(1, { councils: COUNCILS });
     apply();
