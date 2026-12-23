@@ -2007,10 +2007,13 @@ async function cmdStart(args) {
   if (record.round) await act(`continue the round ${record.round.folder}`, () => { if (!continueRound(record.round.folder)) writeRecord(root, branch, { ...record, round: null }); });
 }
 
+// Whether every commit of a recorded turn's branch, at `branchTip`, has landed on the tip `tip`. The review's land by
+// cherry-pick (§ unlandedOf); any other's, only when the pipeline branch reaches them.
+const allLanded = (root, tip, turn, branchTip) => turn["review-head"] ? !unlandedOf(root, tip, branchTip).length : isAncestor(root, branchTip, tip);
 // What `close` removes (README.md § `close`): nothing while the pipeline branch has no turn record, as this machine then
 // holds nothing `rp start` made for it. A recorded turn on a branch other than the pipeline branch is the pipeline's while
-// its branch holds its commit (§ recordedTurnOf). Closing removes each such turn's worktree, deletes each such branch that
-// holds no unlanded commits, then each member's worktree and the councils' folder, and last removes the pipeline worktree
+// its branch holds its commit (§ recordedTurnOf). Closing removes each such turn's worktree, deletes each such branch whose
+// commits have landed (§ allLanded), then each member's worktree and the councils' folder, and last removes the pipeline worktree
 // unless that is the main checkout. `gone` names each such turn whose branch no longer exists.
 function closingOf(args) {
   const { root, rel } = locate(args._[0] ?? misused("close", "missing <pipeline folder>"));
@@ -2029,7 +2032,7 @@ function closingOf(args) {
     if (worktree !== turn.worktree && registered.includes(turn.worktree)) fail(`close: ${turn.worktree} no longer has ${turn.branch} checked out: check it out there, or remove that worktree`);
     // A round's turn and a Repair can sit on the one review branch, where the secretary sits.
     if (worktree && !plan.removals.some(({ path }) => path === worktree)) plan.removals.push({ role: { name: turn.round ? roleNameOf(name, SECRETARY) : name }, path: worktree });
-    if (!plan.branches.some(({ branch }) => branch === turn.branch) && !unlandedOf(root, tip, recorded.tip).length) plan.branches.push({ branch: turn.branch, action: "delete" });
+    if (!plan.branches.some(({ branch }) => branch === turn.branch) && allLanded(root, tip, turn, recorded.tip)) plan.branches.push({ branch: turn.branch, action: "delete" });
   }
   for (const name of Object.keys(record.turns).filter((each) => !record.turns[each].branch && parseRole(each).seat !== SECRETARY)) {
     const path = memberWorktreeOf(root, record, name, "close");

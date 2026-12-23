@@ -339,6 +339,8 @@ describe("rp close of a pipeline whose turn record v4 wrote", () => {
     ["at the tip", () => {}, true],
     ["whose commits never landed", () => commitIn(worktreeAt("demo-spec-a"), candidate("a")), false],
     ["whose commits landed", () => { commitIn(worktreeAt("demo-spec-a"), candidate("a")); land("spec-producer-a"); }, true],
+    ["whose patch the pipeline branch made by a commit of its own", () => { commitIn(worktreeAt("demo-spec-a"), candidate("a")); commitIn(root, candidate("a"), "the same patch"); }, false],
+    ["whose patch the pipeline branch made and reverted", () => { commitIn(worktreeAt("demo-spec-a"), candidate("a")); commitIn(root, candidate("a"), "the same patch"); git(root, "revert", "--no-edit", "HEAD"); }, false],
     ["holding a merge commit the tip does not reach", () => {
       const wt = worktreeAt("demo-spec-a");
       git(wt, "checkout", "--quiet", "-b", "side");
