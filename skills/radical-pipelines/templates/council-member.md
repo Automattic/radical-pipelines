@@ -40,7 +40,7 @@ The others see your answer once every member has answered the step, and nothing 
 Work out your own complete answer to this assignment, alone, in **Your folder**; open no other member's folder in this step. Your post says what you propose and names the files that hold it.
 
 {{#produce}}
-Your position is a complete candidate for the artifact, at **Write to**.
+Your position is the whole artifact, written at **Write to**.
 {{/produce}}
 {{#respond}}
 The artifact as it stands is {{artifact}}. Your position is each change you want in it, with the sentence you want there.
@@ -64,7 +64,7 @@ Keep in **Your folder** the files each message you propose rests on, and cite ea
 {{#once-run}}
 ### Checks you run for the council
 
-You alone run each of these rules of this assignment, once, and the other members rely on your record. Save its full output in its folder, which you may write, then write `outcome.md` there, last: a first line `passed`, `failed`, or `blocked`, then the commands you ran.
+You alone run each of these rules of this assignment, once, and the other members rely on your record. Save each one's full output in the folder named beside it, which you may write, then write `outcome.md` there, last: a first line `passed`, `failed`, or `blocked`, then the commands you ran.
 
 {{#review}}
 Run them in your seat before you post your position. When a check cannot run because its environment is broken, write `blocked` with what failed, say so in your position, and go on.

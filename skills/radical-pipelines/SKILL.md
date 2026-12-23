@@ -20,13 +20,13 @@ You are the orchestrator. A pipeline is a set of artifacts, each owned by one ro
 
 ## Phases
 
-| #   | Phase          | Folder             | Artifact                                                              | Owner                                    |
-| --- | -------------- | ------------------ | --------------------------------------------------------------------- | ---------------------------------------- |
-| 0   | Intent         | `0-intent`         | `intent.md`; later input: constraints, proposals, reported failures   | You, on the owner's approval             |
-| 1   | Spec           | `1-spec`           | `spec.md`                                                             | The spec council, `spec-producer`        |
+| #   | Phase          | Folder             | Artifact                                                              | Owner                                          |
+| --- | -------------- | ------------------ | --------------------------------------------------------------------- | ---------------------------------------------- |
+| 0   | Intent         | `0-intent`         | `intent.md`; later input: constraints, proposals, reported failures   | You, on the owner's approval                   |
+| 1   | Spec           | `1-spec`           | `spec.md`                                                             | The spec council, `spec-producer`              |
 | 2   | Design doc     | `2-design-doc`     | `design-doc.md`                                                       | The design doc council, `design-doc-producer` |
-| 3   | Implementation | `3-implementation` | `notes.md`; the code, tests, and documentation on the pipeline branch | `implementer`                            |
-| 4   | Review         | —                  | One review thread, in `threads/`, closed `approved`                   | The review council, `reviewer`           |
+| 3   | Implementation | `3-implementation` | `notes.md`; the code, tests, and documentation on the pipeline branch | `implementer`                                  |
+| 4   | Review         | —                  | One review thread, in `threads/`, closed `approved`                   | The review council, `reviewer`                 |
 
 Threads between roles live in `threads/` at the pipeline folder root; `config.json` there holds the pipeline configuration. The run follows `reference/run/loop.md`.
 
