@@ -28,7 +28,7 @@ The phases are:
 - **Phase 1. Spec.** Requirements, acceptance criteria, exclusions, and the cases considered and not required. Every requirement traces to the intent.
 - **Phase 2. Design doc.** Component responsibilities, their contracts, and the decisions behind them, each serving named requirements.
 - **Phase 3. Implementation.** The code, its tests, and its documentation, built by one implementer that holds the whole change.
-- **Phase 4. Review.** The change judged as a whole against the intent, by reviewers who see only what a pull-request reviewer sees: the issue and the change.
+- **Phase 4. Review.** The change judged as a whole against the intent, by a council of reviewers who see only what a pull-request reviewer sees: the issue and the change.
 
 The full model, and why it differs from the previous architecture, is in [docs/model.md](./docs/model.md). Terms are defined in the [glossary](./docs/glossary.md).
 
@@ -37,9 +37,10 @@ The full model, and why it differs from the previous architecture, is in [docs/m
 Each artifact has one owner, which answers for it:
 
 - **The orchestrator** is the session that runs the skill. It talks with the owner, records phase 0, runs each step `rp` plans — firing the plan's hooks and waking the roles it names — lands each turn with `rp`, and opens the pull request. It judges no content and relays no message.
-- **`spec-producer`** owns the spec, **`design-doc-producer`** the design doc, and **`implementer`** the code, its tests, its documentation, and `notes.md`, the file it resumes from. **`reviewer`** owns the review thread of its lane and talks only with the implementer, who carries a finding that questions a requirement or a design decision to that clause's owner.
+- **`spec-producer`** owns the spec, **`design-doc-producer`** the design doc, and **`implementer`** the code, its tests, its documentation, and `notes.md`, the file it resumes from. **`reviewer`** owns the review thread and talks only with the implementer, who carries a finding that questions a requirement or a design decision to that clause's owner.
+- The spec, the design doc, and the review are each the work of a **council**: one member, or [several](#councils) who agree on one result that a **`secretary`** writes for them.
 
-Each role works from its assignment: the filled prompt `rp` writes into the role's worktree git directory before every turn, from the pipeline and the project's conventions, which the role rereads at each turn and after a compaction. Every role delegates bounded work to its tool's own subagents, on the model its tool finds by the subagent model name its assignment gives, and stays responsible for what they return.
+Each role works from its assignment: the filled prompt `rp` writes into the role's worktree git directory before every turn, from the pipeline and the project's conventions, which the role rereads at each turn and after a compaction. Every role but the secretary delegates bounded work to its tool's own subagents, on the model its tool finds by the subagent model name its assignment gives, and stays responsible for what they return.
 
 ### Observe the present, assume the future
 
@@ -55,15 +56,31 @@ A finding its opener holds without new evidence is a disagreement, settled by wh
 
 ### Pins and state
 
-When a role's turn lands, `rp` pins the exact version of every input the artifact consumed, by content, in a certification file only `rp` writes; the artifact itself is never touched. When an input changes — the owner edits the spec, a later constraint targets the design doc — every artifact that pinned the old version is stale, and its owner revises it. A review approval pins the intent and the later inputs its reviewer read, and records the commit whose code it approved; it stays valid while the code differs from that commit's only by clean merges of the base branch. A base branch that conflicts with the pipeline branch makes the implementation stale, so the implementer merges it and the reviewers review the resolution.
+When a role's turn lands, `rp` pins the exact version of every input the artifact consumed, by content, in a certification file only `rp` writes; the artifact itself is never touched. When an input changes — the owner edits the spec, a later constraint targets the design doc — every artifact that pinned the old version is stale, and its owner revises it. A review approval pins the intent and the later inputs its reviewer read, and records the commit whose code it approved; it stays valid while the code differs from that commit's only by clean merges of the base branch. A base branch that conflicts with the pipeline branch makes the implementation stale, so the implementer merges it and the review council reviews the resolution.
 
-State is computed from the tree: [`rp check`](./skills/radical-pipelines/scripts/README.md#check) names the frontier, the next roles to wake. [`rp start`](./skills/radical-pipelines/scripts/README.md#start) creates a run's pipeline branch and worktree and writes its configuration, and [`rp close`](./skills/radical-pipelines/scripts/README.md#close) removes the pipeline's worktree and its lanes', keeping the pipeline branch, once the pipeline is merged or closed without merging. Each step of the loop is [`rp next`](./skills/radical-pipelines/scripts/README.md#next), which plans the step and with `--apply` creates the lane branches and worktrees and writes each assignment, and [`rp land`](./skills/radical-pipelines/scripts/README.md#land), which lands each turn; the orchestrator adds only its tool's spawning and waking and the project's hooks. Roles write their threads with [`rp thread`](./skills/radical-pipelines/scripts/README.md#thread) and check their own files with [`rp validate`](./skills/radical-pipelines/scripts/README.md#validate) before they end a turn, so a role fixes a malformed file in the turn that wrote it. Any orchestrator, on any machine, continues a pipeline from its files, even in a clone that lacks the pipeline's history after a squash merge.
+State is computed from the tree: [`rp check`](./skills/radical-pipelines/scripts/README.md#check) names the frontier, the next roles to wake. [`rp start`](./skills/radical-pipelines/scripts/README.md#start) creates a run's pipeline branch and worktree and writes its configuration, and [`rp close`](./skills/radical-pipelines/scripts/README.md#close) removes the pipeline's worktrees and its councils' folders, keeping the pipeline branch, once the pipeline is merged or closed without merging. Each step of the loop is [`rp next`](./skills/radical-pipelines/scripts/README.md#next), which plans the step and with `--apply` creates the review branch and the worktrees and writes each assignment, and [`rp land`](./skills/radical-pipelines/scripts/README.md#land), which lands each turn; the orchestrator adds only its tool's spawning and waking and the project's hooks. Roles write their threads with [`rp thread`](./skills/radical-pipelines/scripts/README.md#thread) and check their own files with [`rp validate`](./skills/radical-pipelines/scripts/README.md#validate) before they end a turn, so a role fixes a malformed file in the turn that wrote it. Any orchestrator, on any machine, continues a pipeline from its files, even in a clone that lacks the pipeline's history after a squash merge.
 
-### Redundancy by configuration
+### Councils
 
-A project may configure **production lanes** for the spec and the design doc: named lanes, each with a model and an optional brief, that write candidates in parallel. The producer then consolidates them into the artifact. What every lane reached is kept; what only one lane reached is a question, answered by observing whether intended use produces it. Two independent readings of the intent show both what one reading missed and what it added. A design doc lane may instead come after others: it reads their candidates and designs from a different approach, giving the producer an alternative to choose from.
+A project may give the spec, the design doc, and the review a council of several members, each with a model, a subagent model, and an optional brief that says what it looks at first. Independent readings show both what one reading missed and what it added, and members who then answer each other settle where they differ. With one member, the role works alone.
 
-The review runs one **review lane** per configured `reviewer` lane, each with its brief when it has one, and every lane must approve. Lanes are configured in the project's `.rp.md`, and each pipeline's configuration records the ones the owner confirmed. Setup proposes two, without a brief, on models from different providers. Each reviewer gets the request a developer would: review the code on this branch, which addresses this issue, and report anything wrong, missing, risky, or more than the issue needs.
+1. Each member works out the whole result alone.
+2. A secretary, a session with a model of its own, merges the positions into one draft and marks where they differ.
+3. The members answer the draft in steps, and nobody sees an answer until all are in. The secretary revises the draft with what they agree.
+4. When every member confirms the draft, `rp` publishes it as it is. To the rest of the pipeline the council is one role: it speaks in each thread with one voice.
+
+An observation is set aside only by another observation. Where that leaves a spec or a design doc open, the view more than half of the members hold goes in. A review is not voted: it approves only when every member would merge the change. A change that wakes the role again wakes the same council.
+
+A guardrail marked `once`, such as a test suite, is run by the first member for all of them, so a council of three does not run an hour-long suite three times.
+
+Councils are configured in the project's `.rp.md`, and each pipeline's configuration records the members the owner confirmed. Setup proposes two `reviewer` members, without a brief, on models from different providers. Each gets the request a developer would: review the code on this branch, which addresses this issue, and report anything wrong, missing, risky, or more than the issue needs.
+
+Before you configure a council of several members, consider:
+
+- **They work unattended**, with full execution, each in its own worktree. Give them only the environments and accounts you would give any role.
+- **Each may start its own environment.** Members run at the same time, so a resource that only one can use at a time, such as a port or a database, needs a way to share it, stated in the resource's text.
+- **They are asked not to read each other's positions early**, and nothing stops one that does.
+- **They cost a session each**, one more for the secretary, and the wait for the slowest member of every step.
 
 ### What the owner is asked
 
@@ -73,7 +90,7 @@ The owner talks only to the orchestrator, which asks three kinds of question:
 - to decide a disagreement about what the intent means or demands;
 - to confirm a run when its configuration or routing is not settled.
 
-A reported failure — a result observed outside the run, such as a command the owner ran or CI — is recorded as given, with its evidence, and the roles investigate it. Commits the owner made on the pipeline branch are recorded as a proposal that names them: the implementer keeps or revises them, and the reviewers review them. Corrections arrive as later input in phase 0, each targeting the artifact where the work diverged, and the pins carry them downstream. The owner may also read and edit any artifact at any time.
+A reported failure — a result observed outside the run, such as a command the owner ran or CI — is recorded as given, with its evidence, and the roles investigate it. Commits the owner made on the pipeline branch are recorded as a proposal that names them: the implementer keeps or revises them, and the review council reviews them. Corrections arrive as later input in phase 0, each targeting the artifact where the work diverged, and the pins carry them downstream. The owner may also read and edit any artifact at any time.
 
 A pipeline may stop at an earlier phase so the owner can read the spec or the design doc before implementation. While roles work, the orchestrator ends its turn and resumes on their reports or on scheduled health ticks.
 
@@ -134,11 +151,11 @@ This reads the plugin from the working tree on each start (no cache copy), so ed
 The plugin currently bundles:
 
 - the `radical-pipelines` skill, a real directory at `skills/radical-pipelines/`.
-- the four agent profiles in the root `agents/` directory, each registered as an agent type.
+- the five agent profiles in the root `agents/` directory, each registered as an agent type.
 
 Plugin skills are namespaced by the plugin name in Claude Code (not by the marketplace name). After installing, invoke the skill with `/radical-pipelines:radical-pipelines` or ask Claude Code to run Radical Pipelines.
 
-A long run outlives its context: when Claude Code compacts a session, it re-attaches the first 5,000 tokens of the skill, and the skill opens with the instruction for exactly that moment — treat the summary as unreliable, follow the skill again as at first sight, and resume a run under way without triage: recompute the state with `rp check`, find the roles still running, land each when it ends its turn, and only then plan the next step, waking each role as a new instance. No hook is needed.
+A long run outlives its context: when Claude Code compacts a session, it re-attaches the first 5,000 tokens of the skill, and the skill opens with the instruction for exactly that moment — treat the summary as unreliable, follow the skill again as at first sight, and resume a run under way without triage: recompute the state with `rp check`, find the roles still running, land each when it ends its turn, and only then plan the next step, waking each role that works alone as a new instance and resuming the sessions of each council of several members. No hook is needed.
 
 The orchestrator seats each role in its worktree by spawning it from that directory, so the **Worktree folder root** must be inside the repository; `.worktrees/` qualifies. Models in the **Models** convention are Claude Code aliases (`opus`, `sonnet`, `haiku`, `fable`), or names `.rp.md` maps to one for Claude Code, which the orchestrator spawns roles on. A role whose subagent model is no alias runs its subagents on its own model. A role's permission prompt reaches you in the orchestrator's session.
 
@@ -173,7 +190,7 @@ A single restart is enough — the plugin finishes its setup before opencode sca
 The orchestrator drives roles with opencode's own primitives: it creates each role as a child session, moves it to its worktree, starts and wakes it with the `subagent` tool, learns that it finished or failed from opencode's completion notice, and runs health ticks as automations. The plugin ships only what opencode lacks:
 
 - **Skill registration and re-supply.** The `radical-pipelines` skill is invokable, and a session that activated it gets it back after opencode's context compaction.
-- **Profile registration.** RP's four agent profiles register as the subagents `radical-pipelines/<profile>`.
+- **Profile registration.** RP's five agent profiles register as the subagents `radical-pipelines/<profile>`.
 
 A role's permission request reaches you in opencode's interface; answer it there. Models in the **Models** convention are `provider/model[#variant]` strings, names `.rp.md` maps to one for opencode, or names opencode's model search finds, such as `sonnet`. A role finds its subagent model by its name through that search, its own provider's first.
 
@@ -196,9 +213,9 @@ opencode reports plugin ids, not versions, so RP carries its version in its id: 
 
 ## Configuration
 
-The skill is generic: each project records its conventions in a committed `.rp.md`, prose a person reads and edits. Its frontmatter is the one line `conventions: <version>`, the conventions version — currently 8 — so the loader can migrate older files or ask the owner to update the skill when a file is newer. The conventions are prose below it. If the file is absent or required conventions are missing, the interactive setup writes it only after the owner confirms the proposed content.
+The skill is generic: each project records its conventions in a committed `.rp.md`, prose a person reads and edits. Its frontmatter is the one line `conventions: <version>`, the conventions version — currently 9 — so the loader can migrate older files or ask the owner to update the skill when a file is newer. The conventions are prose below it. If the file is absent or required conventions are missing, the interactive setup writes it only after the owner confirms the proposed content.
 
-At every run start, the orchestrator copies the conventions `rp` reads — the worktree folder root and what every role's assignment carries: commit format, guardrails, resources, and variables — verbatim into the pipeline's `config.json`, beside the target phase, the base branch, and the lanes and models the owner confirmed. `rp` reads that file and never `.rp.md`: it places lane worktrees, shapes the commits it makes, and writes each assignment from it. Editing `.rp.md` therefore changes no run under way, and a merged pipeline keeps the conventions it ran under.
+At every run start, the orchestrator copies the conventions `rp` reads — the worktree folder root and what every role's assignment carries: commit format, guardrails, resources, and variables — verbatim into the pipeline's `config.json`, beside the target phase, the base branch, and the councils and models the owner confirmed. `rp` reads that file and never `.rp.md`: it places worktrees, shapes the commits it makes, and writes each assignment from it. Editing `.rp.md` therefore changes no run under way, and a merged pipeline keeps the conventions it ran under.
 
 | Convention             | What it covers                                                                             | Required |
 | ---------------------- | ------------------------------------------------------------------------------------------ | -------- |
@@ -213,8 +230,8 @@ At every run start, the orchestrator copies the conventions `rp` reads — the w
 | Guardrails             | Rules the project's roles must satisfy                                                     | No       |
 | Resources              | What every role may run and use — environments, services, accounts, data — and how         | No       |
 | Lifecycle hooks        | Prose instructions run at defined pipeline moments                                         | No       |
-| Lanes                  | The production lanes of the two producers and the review lanes of `reviewer`, with their briefs | No |
-| Models                 | The model of each profile and lane, and of its subagents                                   | No       |
+| Councils               | The members of the spec, design doc, and review councils, and their briefs                 | No       |
+| Models                 | The model of each profile and council member, and of its subagents, and the secretary's    | No       |
 | Variables              | Placeholders the guardrail, resource, commit-format, and brief texts use, such as `{agent}`, each a template over pipeline facts such as `{pipeline-slug}` and `{role}` | No |
 | Health monitoring      | Health-loop interval and stall threshold                                                   | No       |
 

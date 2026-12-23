@@ -1,6 +1,6 @@
 # Autonomous loop
 
-This chart mirrors [`reference/run/loop.md`](../../skills/radical-pipelines/reference/run/loop.md): each step runs `rp next` for its plan, fires the plan's hooks around `rp next --apply`, wakes the roles the plan names, lands each turn with `rp land`, and repeats until the frontier is `complete` or `escalate`.
+This chart mirrors [`reference/run/loop.md`](../../skills/radical-pipelines/reference/run/loop.md): each step runs `rp next` for its plan, fires the plan's hooks around `rp next --apply`, wakes the roles the plan names, lands each turn with `rp land`, and repeats until the frontier is `complete` or `escalate`, or a council is stalled. A step of the [round of a council](./council.md) of several members is a step of this loop.
 
 ```mermaid
 flowchart TD
@@ -8,10 +8,11 @@ flowchart TD
     PLAN --> TOLAND{"Turns to land?"}
     TOLAND -->|Yes| LANDFIRST["Land each named turn (below)"]
     LANDFIRST --> PLAN
-    TOLAND -->|No| APPLY["Fire the before- worktree hooks; rp next --apply creates, moves, and removes lane branches and worktrees and writes each assignment; fire the after- worktree hooks and phase-started"]
+    TOLAND -->|No| APPLY["Fire the before- worktree hooks; rp next --apply creates and moves the review branch and the worktrees and writes each assignment; fire the after- worktree hooks and phase-started"]
     APPLY --> C{"Frontier"}
     C -->|escalate thread| OE["Owner escalation"]
     C -->|complete| CLOSE["Close-out"]
+    C -->|"stalled: a council cannot go on"| CLOSE
     OE --> CLOSE
     C -->|"fix: a phase-0 file rp check rejects"| FIX["Fix it as phase 0 records it, outside the step"]
     FIX --> PLAN
@@ -20,8 +21,8 @@ flowchart TD
     WAIT --> ENDED{"A role ended its turn?"}
     ENDED -->|No| WAIT
     ENDED -->|"Blocker"| REPAIR["Repair what it names; it is not landed"]
-    ENDED -->|Done| LAND["rp land --role: a lane's role between the merging hooks; it validates, merges or cherry-picks, certifies, and commits"]
-    LAND --> PC["Fire phase-completed for each phase it prints; report one line to the owner"]
+    ENDED -->|Done| LAND["rp land --role: the reviewer between its landing hooks; it validates, cherry-picks a review, certifies, and commits. For a seat of a council it records that the turn ended; for a council's role it publishes the confirmed draft"]
+    LAND --> PC["Fire phase-completed for each phase it prints; report one line to the owner, but for a seat of a council"]
     PC --> ALL{"Every woken role landed or blocked?"}
     REPAIR --> ALL
     ALL -->|No| WAIT

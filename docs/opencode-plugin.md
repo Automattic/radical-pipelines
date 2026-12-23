@@ -19,7 +19,7 @@ The orchestrator drives roles with opencode's own primitives, as [`tools/opencod
 
 - **Permission requests.** A child's permission request reaches the owner in opencode's interface, never the parent agent. The binary notifies the parent only when a run ends. The orchestrator sees pending requests on its health ticks through `GET /api/session/<id>/permission` and treats such a role as blocked. It does not answer them.
 - **Tool scoping.** The plugin registers no tools, so a role reaches no plugin code. A role's `subagent` follow-ups reach only its own children. Its shell could still call `opencode api`, which no profile directs it to do.
-- **Messages from roles.** opencode has no tool for a child to message its parent or a sibling mid-run. v4 roles report only through their final reply.
+- **Messages from roles.** opencode has no tool for a child to message its parent or a sibling mid-run. Roles report only through their final reply. The members of a council talk through files, which each reads when its next step wakes it.
 
 ## Skill registration and re-supply
 
