@@ -9,11 +9,13 @@
 //                    `<council's role>-secretary` (§ roleNameOf).
 //   round            one turn of the council's role: a sequence of steps, numbered from 1.
 //   step             in it each of its seats answers once, and nobody sees an answer until every one is in. Its kind:
-//                      Position   every member, with `post`
-//                      Merge      the secretary, with `post`: draft 1
-//                      Respond    every member, with `post` or `ready`
-//                      Revise     the secretary, with `post`: the next draft
-//                      Settle     the secretary, with `post`: the next draft, deciding what is still open
+//                      Position   every member, with `post`: the first step
+//                      Merge      the secretary, with `post`: draft 1, once every position is in
+//                      Respond    every member, with `post` or `ready`: after each draft, and again while a member posts.
+//                                 The first one on a draft without open blocks, all `ready`, confirms it
+//                      Revise     the secretary, with `post`: the next draft, once every member is ready after messages
+//                      Settle     the secretary, with `post`: the next draft, deciding what is still open, once every member
+//                                 is ready on open blocks nobody posted about, or after nine Respond steps on one draft
 //   runner           the first member: it runs the guardrails that run once.
 //
 // THE FOLDER
