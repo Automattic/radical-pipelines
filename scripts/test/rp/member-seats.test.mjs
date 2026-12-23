@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
-  DESIGN, P, PIPELINE, REVIEW, SPEC, TO_SPEC,
-  abs, apply, certification, check, commitAll, commitIn, configure, frontier, git, ignore, landRole, pipeline, plan, read, root, run, thread, turnRecord, useRepo, wakeOf, withFrontmatter, worktreeAt, write, writeFile,
+  DESIGN, INTENT, P, PIPELINE, REVIEW, SPEC, TO_SPEC,
+  abs, apply, certification, check, commitAll, commitIn, configure, frontier, git, ignore, landRole, pipeline, plan, read, remove, root, run, thread, turnRecord, useRepo, wakeOf, withFrontmatter, worktreeAt, write, writeFile,
 } from "./fixture.mjs";
 import { answer, assignmentOf, commandOf, converse, councilFolder, gitIn, hold, member, put, woken } from "./seats.mjs";
 
@@ -176,6 +176,36 @@ describe("the repair of files a council of several wrote", () => {
     assert.equal(head(), repair);
     assert.deepEqual(frontier(), ["produce design-doc"]);
   });
+
+  // The spec was certified, or not, and an input it does not rest on came in the commit that spoiled it, or not: who
+  // repairs it, what its certification then pins, what landing completes, and what comes next.
+  const CONSTRAINT = "0-intent/constraint-1.md", SECRETARY = "spec-producer-secretary", LONE = "spec-producer";
+  const repairs = [
+    [SECRETARY, { certified: true, constraint: false }, [INTENT], "hook phase-completed 1\n", ["produce design-doc"]],
+    [SECRETARY, { certified: true, constraint: true }, [INTENT], "", ["respond spec"]],
+    [SECRETARY, { certified: false, constraint: false }, null, "", ["respond spec"]],
+    [SECRETARY, { certified: false, constraint: true }, null, "", ["respond spec"]],
+    [LONE, { certified: true, constraint: false }, [INTENT], "hook phase-completed 1\n", ["produce design-doc"]],
+    [LONE, { certified: true, constraint: true }, [CONSTRAINT, INTENT], "hook phase-completed 1\n", ["produce design-doc"]],
+    [LONE, { certified: false, constraint: false }, [INTENT], "hook phase-completed 1\n", ["produce design-doc"]],
+  ];
+  for (const [name, { certified, constraint }, pinned, completed, then] of repairs)
+    it(`by ${name}, of a spec ${certified ? "certified" : "with no certification"}${constraint ? " and a new constraint" : ""}, ${name === LONE ? "certifies it at what its turn read" : "leaves its certification as it was"}`, () => {
+      pipeline(1, name === LONE ? {} : { councils: COUNCILS });
+      if (!certified) remove(`certification/${SPEC}.json`);
+      if (constraint) write(CONSTRAINT, withFrontmatter({ target: "spec" }, "New.\n"));
+      write(SPEC, spoiled);
+      commitAll("by hand");
+      const before = certification(SPEC);
+      assert.deepEqual(woken(apply()), [name]);
+      write(SPEC, "# Spec\n");
+      commitAll("Repair the spec");
+      assert.equal(landRole(name), completed);
+      assert.deepEqual(certification(SPEC)?.inputs.map((pin) => pin.split("@")[0]) ?? null, pinned);
+      if (name === SECRETARY) assert.deepEqual(certification(SPEC), before);
+      assert.deepEqual(frontier(), then);
+      if (constraint && name === SECRETARY) assert.deepEqual(woken(apply()), ["spec-producer-a", "spec-producer-b"]);
+    });
 
   it("of two councils in one worktree wakes the lower phase's secretary first, and beside it each role that works alone", () => {
     pipeline(3, { councils: COUNCILS });

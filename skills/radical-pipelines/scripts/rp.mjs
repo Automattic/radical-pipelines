@@ -2090,15 +2090,16 @@ async function cmdLand(args) {
   if (!recorded.holds) fail(`land: ${turn.worktree}: ${branch} does not hold the turn commit ${turn.commit}`);
   const bring = bringOf(ctx, role, branch, branchTip, reviews(role) ? turn["review-head"] : turn.commit);
   if (bring.refused) fail(`land: ${turn.worktree}: ${bring.refused}`);
-  // A turn that repairs a file leaves the review with the members who gave it.
-  const landed = await certifiedLanding(ctx, { role, where: turn.worktree, bring, read: turn.commit, givers: (thread) => turn.member ? [turn.member] : giversOf(ctx.state.config, record, thread) });
+  // A turn that repairs a file leaves the review with the members who gave it, and a secretary's, which read no input,
+  // leaves the artifact's certification as it was.
+  const landed = await certifiedLanding(ctx, { role, where: turn.worktree, bring, read: seat === null ? turn.commit : null, givers: (thread) => turn.member ? [turn.member] : giversOf(ctx.state.config, record, thread) });
   await finishLanding(ctx, landed, bringsReview(bring.changed) && turn.member ? { reviewers: [turn.member] } : {});
 }
 // Whether pipeline files a landing brings hold a message of the review council in its review thread.
 const bringsReview = (changed) => [...changed].some((rel) => reviewerThreadOf(rel)?.review);
 
 // The commit the pipeline branch would reach with what the turn of `role` brings, `bring`, certified: its artifact at
-// `read`, the commit its turn read; and each approval it brings at the review head its reviewer read, with the pipeline
+// `read`, the commit its turn read, left out when `read` is null; and each approval it brings at the review head its reviewer read, with the pipeline
 // commit that holds it as its approved commit and `givers(thread)` as the members who gave it. An approval whose review
 // head does not resolve, whose code there is not that commit's, or whose givers are not known lands uncertified, any
 // certification its path held removed, as is that of a review thread the turn brings open or withdrawn. `where` names
@@ -2108,7 +2109,7 @@ async function certifiedLanding(ctx, { role, where, bring, read, givers }) {
   const { pipeline, state, rejected } = await landingOf(ctx, bring);
   if (rejected.length) fail(`land: ${where}: the turn brings malformed files:\n${rejected.map(frontierText).join("\n")}`);
   const subjects = [], uncertified = [];
-  const artifact = artifactOf(role), doc = artifact && state.docs.get(artifact.path);
+  const artifact = artifactOf(role), doc = read && artifact && state.docs.get(artifact.path);
   const certificate = doc && await certificationOf(root, folder, state.config, doc, read);
   if (certificate) subjects.push([doc, certificate]);
   for (const thread of state.threads.filter((each) => isReview(each) && bring.changed.has(each.path))) {
