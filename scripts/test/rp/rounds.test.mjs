@@ -49,6 +49,8 @@ const TURNS = {
     draft: { "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nIt stands.\n" } },
   "an answer to a thread the council opened, which it closes": { setup: () => { pipeline(2); thread({ opener: "design-doc-producer", recipient: "spec-producer", about: "spec", messages: [["design-doc-producer", "abc1234"], ["spec-producer", "abc1234"]] }); commitAll("an answer"); },
     role: "design-doc-producer", draft: { "messages/1.md": "close 1-design-doc-producer-spec-producer-spec resolved\n" } },
+  "a missing design doc with an answer awaiting its council, which closes the thread": { setup: () => { pipeline(1); thread({ opener: "design-doc-producer", recipient: "spec-producer", about: "spec", messages: [["design-doc-producer", "abc1234"], ["spec-producer", "abc1234"]] }); commitAll("an answer"); },
+    role: "design-doc-producer", draft: { ...files(DESIGN, "# Design doc\n"), "messages/1.md": "close 1-design-doc-producer-spec-producer-spec resolved\nAnswered.\n" } },
   "a later input the artifact already satisfies": { setup: () => { pipeline(1); write("0-intent/constraint-1.md", later("spec", "Keep it.\n")); commitAll("a constraint"); }, role: "spec-producer", draft: {} },
   "a changed spec, answered in the design doc": { setup: () => { pipeline(2); write(SPEC, "# Spec\n\nAnother.\n"); commitAll("a revision"); certify(SPEC); commitAll("certify"); }, role: "design-doc-producer", draft: files(DESIGN, "# Design doc\n\nAnother.\n", { "log.txt": "log\n" }) },
   "the owner's answer to a question": { setup: () => { pipeline(1); thread({ opener: "spec-producer", recipient: "owner", about: "intent", status: "answered", messages: [["spec-producer", "abc1234"], ["owner", "abc1234"]] }); commitAll("an answer"); }, role: "spec-producer",
@@ -57,6 +59,8 @@ const TURNS = {
   "a first review that approves": { setup: upTo3, role: "reviewer", draft: { "messages/1.md": "open implementation\nI would merge it.\n", "messages/2.md": "close new approved\n" } },
   "an answer to the review, which still asks for changes": { setup: answeredReview, role: "reviewer", draft: { "messages/1.md": `reply ${REVIEW_THREAD}\nFinding 1 stands.\n` } },
   "an answer to the review, which approves": { setup: answeredReview, role: "reviewer", draft: { "messages/1.md": `close ${REVIEW_THREAD} approved\nResolved in <commit>.\n` } },
+  "an approval a later input made stale": { setup: () => { staleApproval(); write("0-intent/proposal-1.md", later("implementation", "Consider it.\n")); commitAll("a proposal"); certify(NOTES); commitAll("certify the notes"); }, role: "reviewer",
+    draft: { "messages/1.md": `reply ${REVIEW_THREAD}\nThe proposal is not considered.\n` } },
   "a stale approval, given again": { setup: staleApproval, role: "reviewer", draft: { "messages/1.md": `close ${REVIEW_THREAD} approved\nStill good.\n` } },
 };
 const COMMIT = { "commit.md": "The council's result\n\nWith a body.\n" };
@@ -239,6 +243,21 @@ describe("a round under way", () => {
     commitAll("the spec");
     assert.equal(landRole("spec-producer"), "hook phase-completed 1\n");
     assert.deepEqual(woken(apply()), ["design-doc-producer-a", "design-doc-producer-b"]);
+  });
+
+  it("whose opening stopped halfway opens again once the cause is repaired, with one round and every seat", () => {
+    pipeline(0, { councils: COUNCILS });
+    const taken = join(root, ".worktrees/demo-spec-b/file.txt");
+    put(taken, "x\n");
+    const out = run("next", abs(PIPELINE), "--apply");
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /next --apply: create-worktree .*demo-spec-b/);
+    rmSync(join(root, ".worktrees/demo-spec-b"), { recursive: true });
+    const lines = apply();
+    assert.deepEqual(woken(lines), ["spec-producer-a", "spec-producer-b"]);
+    assert.deepEqual(["a", "b"].map((id) => head(wakeOf(lines, `spec-producer-${id}`).worktree)), [head(), head()]);
+    assert.equal(commandOf(lines, "spec-producer-a").folder, councilFolder("spec-producer", 1));
+    assert.equal(hold("spec-producer", SPEC_DRAFT), "hook phase-completed 1\n");
   });
 
   it("whose folder is missing is over", () => {

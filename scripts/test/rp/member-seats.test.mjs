@@ -39,6 +39,7 @@ describe("the seats of a council of several members", () => {
     assert.deepEqual([...members, worktreeAt("demo-review")].map((at) => [head(at), branchOf(at)]), [[reviewHead, ""], [reviewHead, ""], [reviewHead, "demo-review"]]);
     assert.equal(git(root, "diff", `${reviewHead}^`, reviewHead), git(root, "diff", "main", tip, "--", ".", ":(exclude).pipelines"));
     assert.deepEqual(git(root, "ls-tree", "-r", "--name-only", reviewHead, "--", ".pipelines").trim().split("\n"), [P("0-intent/intent.md")]);
+    assert.equal(run("pipelines", abs(".pipelines"), "--base", "main").stdout, `live demo ${PIPELINE}\n`);
   });
 
   it("of a spec: each member's own worktree at the pipeline tip, on no branch, and the secretary in the pipeline worktree", () => {
