@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   DESIGN, INTENT, NOTES, P, REVIEW, SPEC, TO_DESIGN, TO_OWNER, TO_SPEC,
-  abs, approve, check, commitAll, configure, frontier, lane, land, later, pipeline, read, remove, revise, rp, run, thread, useRepo, withFrontmatter, write, writeFile,
+  abs, approve, certify, check, commitAll, configure, frontier, land, later, member, pipeline, read, remove, revise, rp, run, thread, useRepo, withFrontmatter, write, writeFile,
 } from "./fixture.mjs";
 
 const replied = (parties, n = 1) => thread({ n, ...parties, messages: [[parties.opener, "aaaaaaa"], [parties.recipient, "bbbbbbb"]] });
@@ -34,11 +34,9 @@ describe("frontier", () => {
       ["unclosed frontmatter", () => write(INTENT, "---\nissue: 7\n"), INTENT, "frontmatter has no closing --- line"],
       ["frontmatter on the spec", () => write(SPEC, "---\n---\n# Spec\n"), SPEC, "carries no frontmatter"],
       ["frontmatter on a design doc", () => write(DESIGN, withFrontmatter({ status: "done" })), DESIGN, "carries no frontmatter"],
-      ["frontmatter on a candidate", () => { configure({ lanes: [lane("spec-producer", "a")] }); write("1-spec/lanes/a/spec.md", withFrontmatter({ issue: 7 })); }, "1-spec/lanes/a/spec.md", "carries no frontmatter"],
       ["an unknown key on notes.md", () => write(NOTES, withFrontmatter({ status: "done", inputs: "x" })), NOTES, "unexpected frontmatter key: inputs"],
       ["a later input whose target is a body line only", () => write("0-intent/constraint-1.md", `# Constraint 1\n\ntarget: ${SPEC}\n`), "0-intent/constraint-1.md", "frontmatter has no target"],
       ["a later input targeting a non-artifact", () => write("0-intent/proposal-1.md", later(INTENT)), "0-intent/proposal-1.md", `target must name spec, design-doc, implementation: ${INTENT}`],
-      ["a candidate of an unconfigured lane", () => write("1-spec/lanes/x/spec.md", "# C\n"), "1-spec/lanes/x/spec.md", "production lane is not configured: spec-producer x"],
       ["a thread whose values are body lines only", () => write("threads/1-x.md", "status: open\n"), "threads/1-x.md", "frontmatter has no status"],
     ];
     for (const [name, mutate, path, reason] of files)
@@ -105,43 +103,33 @@ describe("frontier", () => {
       ["an unknown key", () => configure({ workflow: "autonomous" }), /config\.json: unexpected key: workflow/],
       ["orchestrator directions given as null", () => configure({ "orchestrator-directions": null }), /config\.json: orchestrator-directions: must be a list of strings/],
       ["orchestrator directions holding other than strings", () => configure({ "orchestrator-directions": ["Keep it local.", 2] }), /config\.json: orchestrator-directions: must be a list of strings/],
-      ["lanes given as a list", () => writeConfig({ lanes: [{ profile: "reviewer", id: "a" }] }), /config\.json: lanes: must be a JSON object/],
-      ["lanes naming an unknown profile", () => configure({ lanes: [lane("implementor", "a")] }), /config\.json: lanes: unexpected key: implementor/],
-      ["implementer lanes", () => configure({ lanes: [lane("implementer", "a")] }), /config\.json: lanes: unexpected key: implementer/],
-      ["a profile's lanes given as a list", () => writeConfig({ lanes: { reviewer: ["a"] } }), /config\.json: lanes\.reviewer: must be a JSON object/],
-      ["a profile's lanes empty", () => writeConfig({ lanes: { reviewer: {} } }), /config\.json: lanes\.reviewer: must name a lane/],
-      ["a lane with a malformed id", () => configure({ lanes: [lane("reviewer", "A b")] }), /config\.json: lanes\.reviewer\."A b": a lane id must match/],
-      ["a lane given as its brief", () => writeConfig({ lanes: { reviewer: { a: "Look closer." } } }), /config\.json: lanes\.reviewer\.a: must be a JSON object/],
-      ["a lane with a model", () => configure({ lanes: [{ profile: "reviewer", id: "a", model: "opus" }] }), /config\.json: lanes\.reviewer\.a: unexpected key: model/],
-      ["a lane with an empty brief", () => configure({ lanes: [{ profile: "reviewer", id: "a", brief: " " }] }), /config\.json: lanes\.reviewer\.a\.brief: must be a text/],
-      ["a lane with a brief given as a list of lines", () => configure({ lanes: [{ profile: "spec-producer", id: "a", brief: ["One.", "Two."] }] }), /config\.json: lanes\.spec-producer\.a\.brief: must be a text/],
-      ["a lane after others outside design-doc-producer", () => configure({ lanes: [{ profile: "spec-producer", id: "a" }, { profile: "spec-producer", id: "b", after: ["a"] }] }),
-        /config\.json: lanes\.spec-producer\.b\.after: only a design-doc-producer lane comes after others/],
-      ["after given as a lane id", () => configure({ lanes: [{ profile: "design-doc-producer", id: "a" }, { profile: "design-doc-producer", id: "b", after: "a" }] }),
-        /config\.json: lanes\.design-doc-producer\.b\.after: must be a non-empty list of lane ids/],
-      ["after naming no lane", () => configure({ lanes: [{ profile: "design-doc-producer", id: "a", after: [] }] }), /config\.json: lanes\.design-doc-producer\.a\.after: must be a non-empty list of lane ids/],
-      ["after naming its own lane", () => configure({ lanes: [{ profile: "design-doc-producer", id: "a", after: ["a"] }] }), /config\.json: lanes\.design-doc-producer\.a\.after: "a" names no other lane of design-doc-producer/],
-      ["after naming a lane of another profile", () => configure({ lanes: [{ profile: "spec-producer", id: "a" }, { profile: "design-doc-producer", id: "b", after: ["a"] }] }),
-        /config\.json: lanes\.design-doc-producer\.b\.after: "a" names no other lane of design-doc-producer/],
-      ["after naming a lane twice", () => configure({ lanes: [{ profile: "design-doc-producer", id: "a" }, { profile: "design-doc-producer", id: "b", after: ["a", "a"] }] }),
-        /config\.json: lanes\.design-doc-producer\.b\.after: names a lane twice/],
-      ["lanes that come after each other through a third", () => configure({ lanes: [{ profile: "design-doc-producer", id: "a", after: ["c"] }, { profile: "design-doc-producer", id: "b", after: ["a"] }, { profile: "design-doc-producer", id: "c", after: ["b"] }] }),
-        /config\.json: lanes\.design-doc-producer\.a\.after: the lane comes after itself/],
-      ["a consolidation brief for a profile without production lanes", () => configure({ "consolidation-briefs": { reviewer: "Prefer less." } }), /config\.json: consolidation-briefs: unexpected key: reviewer/],
-      ["an empty consolidation brief", () => configure({ "consolidation-briefs": { "spec-producer": " " } }), /config\.json: consolidation-briefs\.spec-producer: must be a text/],
+      ["lanes", () => configure({ lanes: { reviewer: { a: {} } } }), /config\.json: lanes: .*entry 9 of reference\/conventions\/changelog\.md/],
+      ["consolidation briefs", () => configure({ "consolidation-briefs": { "spec-producer": "Prefer less." } }), /config\.json: consolidation-briefs: .*entry 9 of reference\/conventions\/changelog\.md/],
+      ["councils given as a list", () => configure({ councils: [member("a")] }), /config\.json: councils: must be a JSON object/],
+      ["a council of an unknown profile", () => configure({ councils: { implementor: [member("a")] } }), /config\.json: councils: unexpected key: implementor/],
+      ["an implementer's council", () => configure({ councils: { implementer: [member("a")] } }), /config\.json: councils: unexpected key: implementer/],
+      ["an empty council", () => configure({ councils: { reviewer: [] } }), /config\.json: councils\.reviewer: must be a non-empty list of members/],
+      ["a council given as an object", () => configure({ councils: { reviewer: { a: {} } } }), /config\.json: councils\.reviewer: must be a non-empty list of members/],
+      ["a member given as its id", () => configure({ councils: { reviewer: ["a"] } }), /config\.json: councils\.reviewer\[0\]: must be a JSON object/],
+      ["a member without an id", () => configure({ councils: { reviewer: [{ brief: "Look closer." }] } }), /config\.json: councils\.reviewer\[0\]\.id: must match/],
+      ["a member with a malformed id", () => configure({ councils: { reviewer: [{ id: "A b" }] } }), /config\.json: councils\.reviewer\[0\]\.id: must match/],
+      ["a council naming an id twice", () => configure({ councils: { reviewer: [{ id: "a" }, { id: "a" }] } }), /config\.json: councils\.reviewer/],
+      ["a member with a model", () => configure({ councils: { reviewer: [{ id: "a", model: "opus" }] } }), /config\.json: councils\.reviewer\[0\]: unexpected key: model/],
+      ["a member with an empty brief", () => configure({ councils: { reviewer: [{ id: "a", brief: " " }] } }), /config\.json: councils\.reviewer\[0\]\.brief: must be a text/],
+      ["a member with a brief given as a list of lines", () => configure({ councils: { "spec-producer": [{ id: "a", brief: ["One.", "Two."] }] } }), /config\.json: councils\.spec-producer\[0\]\.brief: must be a text/],
       ["models given as a list", () => configure({ models: [] }), /config\.json: models: must be a JSON object/],
       ["models for an unknown profile", () => configure({ models: { implementor: { model: "opus" } } }),
-        /config\.json: models\.implementor: names no profile and no lane the run has: spec-producer, design-doc-producer, implementer, reviewer, reviewer-default\n/],
-      ["models for a lane another profile declares", () => configure({ lanes: [lane("spec-producer", "a"), lane("reviewer", "b")], models: { "design-doc-producer-a": { model: "opus" } } }),
-        /config\.json: models\.design-doc-producer-a: names no profile and no lane the run has: spec-producer, design-doc-producer, implementer, reviewer, spec-producer-a, reviewer-b\n/],
-      ["models for a review lane not declared", () => configure({ lanes: [lane("reviewer", "a")], models: { "reviewer-gone": { model: "opus" } } }), /config\.json: models\.reviewer-gone: names no profile and no lane the run has/],
-      ["models for reviewer-default once a review lane is declared", () => configure({ lanes: [lane("reviewer", "a")], models: { "reviewer-default": { model: "opus" } } }),
-        /config\.json: models\.reviewer-default: names no profile and no lane the run has: spec-producer, design-doc-producer, implementer, reviewer, reviewer-a\n/],
-      ["models for a key outside the role grammar", () => configure({ models: { "Spec producer": { model: "opus" } } }), /config\.json: models\."Spec producer": names no profile and no lane the run has/],
+        /config\.json: models\.implementor: names no profile and no member the run has: spec-producer, design-doc-producer, implementer, reviewer, reviewer-default\n/],
+      ["models for a member another profile's council names", () => configure({ councils: { "spec-producer": [member("a")], reviewer: [member("b")] }, models: { "design-doc-producer-a": { model: "opus" } } }),
+        /config\.json: models\.design-doc-producer-a: names no profile and no member the run has: spec-producer, design-doc-producer, implementer, reviewer, spec-producer-a, reviewer-b\n/],
+      ["models for a member no council names", () => configure({ councils: { reviewer: [member("a")] }, models: { "reviewer-gone": { model: "opus" } } }), /config\.json: models\.reviewer-gone: names no profile and no member the run has/],
+      ["models for reviewer-default once a reviewer's council is named", () => configure({ councils: { reviewer: [member("a")] }, models: { "reviewer-default": { model: "opus" } } }),
+        /config\.json: models\.reviewer-default: names no profile and no member the run has: spec-producer, design-doc-producer, implementer, reviewer, reviewer-a\n/],
+      ["models for a key outside the role grammar", () => configure({ models: { "Spec producer": { model: "opus" } } }), /config\.json: models\."Spec producer": names no profile and no member the run has/],
       ["a role's models given as a name", () => configure({ models: { implementer: "opus" } }), /config\.json: models\.implementer: must be a JSON object/],
       ["a role's models with an unknown key", () => configure({ models: { implementer: { subagent: "sonnet" } } }), /config\.json: models\.implementer: unexpected key: subagent/],
       ["a model that is no name", () => configure({ models: { reviewer: { model: " " } } }), /config\.json: models\.reviewer\.model: must be a model name/],
-      ["a lane's subagent model that is no name", () => configure({ lanes: [lane("reviewer", "a")], models: { "reviewer-a": { "subagent-model": 5 } } }),
+      ["a member's subagent model that is no name", () => configure({ councils: { reviewer: [member("a")] }, models: { "reviewer-a": { "subagent-model": 5 } } }),
         /config\.json: models\.reviewer-a\.subagent-model: must be a model name/],
       ["the intent missing", () => remove(INTENT), /cannot read \.pipelines\/demo\/0-intent\/intent.md: missing/],
     ];
@@ -155,32 +143,30 @@ describe("frontier", () => {
         assert.doesNotMatch(out.stderr, /format/);
       });
 
-    // [what, the lanes and models, the frontier on a pipeline missing its spec, the frontier on a done implementation]
+    // [what, the councils and models]
     const accepted = [
-      ["production lanes without a brief", { lanes: [{ profile: "spec-producer", id: "a" }, lane("spec-producer", "b")] }, ["produce spec a", "produce spec b"], ["review default"]],
-      ["review lanes without a brief", { lanes: [{ profile: "reviewer", id: "a" }, lane("reviewer", "b")] }, ["produce spec"], ["review a", "review b"]],
-      ["default declared alongside another review lane", { lanes: [{ profile: "reviewer", id: "default" }, lane("reviewer", "b")] }, ["produce spec"], ["review default", "review b"]],
-      ["default declared with a brief", { lanes: [lane("reviewer", "default")] }, ["produce spec"], ["review default"]],
-      ["a lane with a brief of several lines", { lanes: [{ profile: "spec-producer", id: "a", brief: "One.\n\nTwo." }] }, ["produce spec a"], ["review default"]],
-      ["models for every profile and every lane's role, each with either key or none", {
-        lanes: [lane("spec-producer", "a"), lane("design-doc-producer", "x"), lane("reviewer", "b")],
+      ["councils of a member without a brief", { councils: { "spec-producer": [{ id: "a" }], "design-doc-producer": [{ id: "a" }], reviewer: [{ id: "a" }] } }],
+      ["a reviewer's member named default", { councils: { reviewer: [member("default")] } }],
+      ["a member with a brief of several lines", { councils: { "spec-producer": [{ id: "a", brief: "One.\n\nTwo." }] } }],
+      ["models for every profile and every member, each with either key or none", {
+        councils: { "spec-producer": [member("a")], "design-doc-producer": [member("x")], reviewer: [member("b")] },
         models: { "spec-producer": { model: "opus", "subagent-model": "sonnet" }, "design-doc-producer": { model: "opus" }, implementer: { "subagent-model": "sonnet" }, reviewer: {},
           "spec-producer-a": { model: "openai/gpt-6-astra#high" }, "design-doc-producer-x": {}, "reviewer-b": { model: "astra", "subagent-model": "luna" } },
-      }, ["produce spec a"], ["review b"]],
-      ["models for reviewer-default while no review lane is declared", { models: { "reviewer-default": { model: "opus" } } }, ["produce spec"], ["review default"]],
-      ["models for reviewer-default when a lane declares default", { lanes: [lane("reviewer", "default")], models: { "reviewer-default": { model: "opus" } } }, ["produce spec"], ["review default"]],
+      }],
+      ["models for reviewer-default while no reviewer's council is named", { models: { "reviewer-default": { model: "opus" } } }],
+      ["models for reviewer-default when its member is named default", { councils: { reviewer: [member("default")] }, models: { "reviewer-default": { model: "opus" } } }],
     ];
-    for (const [what, config, missingSpec, done] of accepted)
+    for (const [what, config] of accepted)
       it(`accepts ${what}`, () => {
         pipeline(0, config);
-        assert.deepEqual(frontier(), missingSpec);
+        assert.deepEqual(frontier(), ["produce spec"]);
         pipeline(3, config);
-        assert.deepEqual(frontier(), done);
+        assert.deepEqual(frontier(), ["review"]);
       });
 
-    it("accepts the same lane id under different profiles", () => {
-      pipeline(3, { lanes: [lane("spec-producer", "a"), lane("reviewer", "a")] });
-      assert.deepEqual(frontier(), ["review a"]);
+    it("accepts the same member id under different profiles", () => {
+      pipeline(3, { councils: { "spec-producer": [member("a")], reviewer: [member("a")] } });
+      assert.deepEqual(frontier(), ["review"]);
     });
   });
 
@@ -188,8 +174,8 @@ describe("frontier", () => {
     it("holds for every escalated thread, before a missing artifact", () => {
       pipeline(0);
       thread(TO_OWNER);
-      thread({ n: 2, ...TO_OWNER, opener: "reviewer-default" });
-      assert.deepEqual(frontier(), ["escalate threads/1-spec-producer-owner-intent.md", "escalate threads/2-reviewer-default-owner-intent.md"]);
+      thread({ n: 2, ...TO_OWNER, opener: "reviewer" });
+      assert.deepEqual(frontier(), ["escalate threads/1-spec-producer-owner-intent.md", "escalate threads/2-reviewer-owner-intent.md"]);
     });
 
     it("does not hold once the thread is closed answered: its opener's artifact is stale on it until it is pinned", () => {
@@ -253,7 +239,7 @@ describe("frontier", () => {
 
     it("a missing lower artifact precedes a thread awaiting a higher phase's role", () => {
       pipeline(1);
-      thread(REVIEW());
+      thread(REVIEW);
       assert.deepEqual(frontier(), [`produce design-doc`]);
     });
 
@@ -265,8 +251,8 @@ describe("frontier", () => {
 
     for (const [targetPhase, upTo, parties, expected] of [
       [1, 1, TO_DESIGN, `respond design-doc`],
-      [2, 2, REVIEW(), `respond implementation`],
-      [3, 3, { ...REVIEW(), replied: true }, "review default"],
+      [2, 2, REVIEW, `respond implementation`],
+      [3, 3, { ...REVIEW, replied: true }, "review"],
     ])
       it(`a thread awaiting a role beyond target phase ${targetPhase} is still its work: ${expected}`, () => {
         pipeline(upTo, { targetPhase });
@@ -290,25 +276,19 @@ describe("frontier", () => {
   });
 
   describe("phase 4: review", () => {
-    it("wakes the default lane when no review lane is configured", () => {
-      pipeline(3);
-      assert.deepEqual(frontier(), ["review default"]);
-    });
+    for (const [what, config] of [["without a council", {}], ["with a council", { councils: { reviewer: [member("security")] } }]])
+      it(`wakes the reviewer ${what} until it approves the current net change`, () => {
+        pipeline(3, config);
+        assert.deepEqual(frontier(), ["review"]);
+        approve();
+        assert.deepEqual(frontier(), ["complete"]);
+      });
 
-    it("wakes every configured review lane not approved at the current net change", () => {
-      pipeline(3, { lanes: [lane("reviewer", "security"), lane("reviewer", "a11y")] });
-      assert.deepEqual(frontier(), ["review security", "review a11y"]);
-      approve("security");
-      assert.deepEqual(frontier(), ["review a11y"]);
-      approve("a11y");
-      assert.deepEqual(frontier(), ["complete"]);
-    });
-
-    it("wakes an approved lane with a thread awaiting its reviewer", () => {
+    it("wakes an approved review with a thread awaiting the reviewer", () => {
       pipeline(3);
-      approve("default", 2);
-      replied(REVIEW(), 1);
-      assert.deepEqual(check().frontier, [{ action: "review", lane: "default", threads: ["threads/1-reviewer-default-implementer-implementation.md"] }]);
+      approve(2);
+      replied(REVIEW, 1);
+      assert.deepEqual(check().frontier, [{ action: "review", threads: ["threads/1-reviewer-implementer-implementation.md"] }]);
     });
 
     it("an approval goes stale when the implementer commits code", () => {
@@ -318,8 +298,8 @@ describe("frontier", () => {
       assert.deepEqual(frontier(), ["complete"]);
       writeFile("src/app.js", "export const a = 3;\n");
       commitAll("change");
-      assert.deepEqual(frontier(), ["review default"]);
-      assert.deepEqual(check().reviews, [{ lane: "default", approved: false, "code-changed": true }]);
+      assert.deepEqual(frontier(), ["review"]);
+      assert.deepEqual(check().review, { approved: false, "code-changed": true });
     });
 
     it("an approval goes stale when a required input changes or a later input lands", () => {
@@ -329,9 +309,9 @@ describe("frontier", () => {
       write("0-intent/proposal-1.md", later(NOTES));
       assert.deepEqual(frontier(), [`respond implementation`]);
       revise(NOTES);
-      assert.deepEqual(check().frontier, [{ action: "review", lane: "default", threads: [], changed: ["0-intent/proposal-1.md"] }]);
-      assert.deepEqual(check().reviews, [{ lane: "default", approved: false, stale: ["0-intent/proposal-1.md"] }]);
-      approve("default", 2);
+      assert.deepEqual(check().frontier, [{ action: "review", threads: [], changed: ["0-intent/proposal-1.md"] }]);
+      assert.deepEqual(check().review, { approved: false, stale: ["0-intent/proposal-1.md"] });
+      approve(2);
       assert.deepEqual(frontier(), ["complete"]);
     });
 
@@ -340,81 +320,65 @@ describe("frontier", () => {
       approve();
       writeFile("src/app.js", "export const a = 9;\n");
       commitAll("change");
-      assert.deepEqual(check().reviews, [{ lane: "default", approved: false, "code-changed": true }]);
+      assert.deepEqual(check().review, { approved: false, "code-changed": true });
     });
 
-    describe("a lane whose approval is stale reviews again once no review thread is open", () => {
-      // Lanes a and b approved, in threads 1 and 2; then `stale` makes both approvals stale.
-      function approved(stale) {
-        pipeline(3, { lanes: [lane("reviewer", "a"), lane("reviewer", "b")] });
-        approve("a", 1);
-        approve("b", 2);
-        assert.deepEqual(frontier(), ["complete"]);
-        stale();
-      }
+    describe("a review whose approval is stale reviews again", () => {
       const code = () => { writeFile("src/app.js", "export const a = 3;\n"); commitAll("change"); };
       const input = () => { write("0-intent/proposal-1.md", later(SPEC)); revise(SPEC); revise(DESIGN); revise(NOTES); };
-      // Lane a's review thread, open, with the implementer's answer or awaiting it.
-      const reopen = (answered = true) => thread({ n: 1, ...REVIEW("a"), messages: [["reviewer-a", "abc1234"], ...(answered ? [["implementer", "abc1234"]] : [])] });
+      const uncertified = () => remove("certification/threads/1-reviewer-implementer-implementation.md.json");
+      // The review thread, open, with the implementer's answer or awaiting it.
+      const reopen = (answered) => thread({ n: 1, ...REVIEW, messages: [["reviewer", "abc1234"], ...(answered ? [["implementer", "abc1234"]] : [])] });
 
-      for (const [what, stale] of [["the code changed", code], ["an input changed", input]])
-        it(`when ${what}: every stale lane at once without an open review thread, and only the lane a thread awaits while one is open`, () => {
-          approved(stale);
-          assert.deepEqual(frontier(), ["review a", "review b"]);
+      for (const [what, stale] of [["the code changed", code], ["an input changed", input], ["it has no certification", uncertified]])
+        it(`when ${what}, and while its review thread is open only once it awaits the reviewer`, () => {
+          pipeline(3);
+          approve();
+          assert.deepEqual(frontier(), ["complete"]);
+          stale();
+          assert.deepEqual(frontier(), ["review"]);
           reopen(false);
           assert.deepEqual(frontier(), ["respond implementation"]);
-          reopen();
-          assert.deepEqual(frontier(), ["review a"]);
-          assert.equal(check().reviews[1].approved, false);
-          approve("a", 1);
-          assert.deepEqual(frontier(), ["review b"]);
+          reopen(true);
+          assert.deepEqual(frontier(), ["review"]);
+          assert.equal(check().review.approved, false);
+          approve();
+          assert.deepEqual(frontier(), ["complete"]);
         });
-
-      it("an approval without certification is stale, and waits the same way", () => {
-        pipeline(3, { lanes: [lane("reviewer", "a"), lane("reviewer", "b")] });
-        thread({ n: 1, ...REVIEW("a"), messages: [["reviewer-a", "abc1234"], ["implementer", "abc1234"]] });
-        thread({ n: 2, status: "approved", ...REVIEW("b") });
-        assert.deepEqual(frontier(), ["review a"]);
-        approve("a", 1);
-        assert.deepEqual(frontier(), ["review b"]);
-      });
-
-      it("a withdrawn review thread keeps no lane waiting", () => {
-        approved(code);
-        thread({ n: 1, status: "withdrawn", ...REVIEW("a") });
-        assert.deepEqual(frontier(), ["review a", "review b"]);
-      });
-
-      it("a lane that is not approved for another reason reviews while a review thread is open: no review thread, a withdrawn one, or an approval whose approved commit the clone lacks", () => {
-        pipeline(3, { lanes: [lane("reviewer", "a"), lane("reviewer", "b"), lane("reviewer", "c"), lane("reviewer", "d")] });
-        thread({ n: 1, ...REVIEW("a"), messages: [["reviewer-a", "abc1234"], ["implementer", "abc1234"]] });
-        thread({ n: 2, status: "withdrawn", ...REVIEW("c") });
-        const path = approve("d", 3);
-        write(`certification/${path}.json`, JSON.stringify({ ...JSON.parse(read(`certification/${path}.json`)), "approved-commit": "1".repeat(40) }));
-        assert.deepEqual(frontier(), ["review a", "review b", "review c", "review d"]);
-      });
     });
 
-    it("only the lane's highest-numbered review thread counts", () => {
+    it("wakes the reviewer on a withdrawn review thread, and on an approval whose approved commit the clone lacks", () => {
       pipeline(3);
-      approve("default", 1);
-      thread({ n: 2, status: "withdrawn", ...REVIEW() });
-      assert.deepEqual(frontier(), ["review default"]);
-      approve("default", 3);
+      thread({ status: "withdrawn", ...REVIEW });
+      assert.deepEqual(frontier(), ["review"]);
+      const path = approve(2);
+      write(`certification/${path}.json`, JSON.stringify({ ...JSON.parse(read(`certification/${path}.json`)), "approved-commit": "1".repeat(40) }));
+      assert.deepEqual(frontier(), ["review"]);
+    });
+
+    it("only the highest-numbered review thread counts", () => {
+      pipeline(3);
+      approve(1);
+      thread({ n: 2, status: "withdrawn", ...REVIEW });
+      assert.deepEqual(frontier(), ["review"]);
+      approve(3);
       assert.deepEqual(frontier(), ["complete"]);
     });
 
-    it("another lane's approval does not count", () => {
-      pipeline(3, { lanes: [lane("reviewer", "security"), lane("reviewer", "a11y")] });
-      approve("security", 1);
-      approve("security", 2);
-      assert.deepEqual(frontier(), ["review a11y"]);
+    it("an approval a reviewer-<id> left, which is history, does not count", () => {
+      pipeline(3);
+      const path = thread({ status: "approved", ...REVIEW, opener: "reviewer-security" });
+      commitAll("history");
+      certify(path);
+      assert.deepEqual(frontier(), ["review"]);
+      approve(2);
+      assert.deepEqual(frontier(), ["complete"]);
     });
 
     it("does not apply below target phase 4", () => {
       pipeline(3, { targetPhase: 3 });
       assert.deepEqual(frontier(), ["complete"]);
-      assert.equal(check().reviews, undefined);
+      assert.equal(check().review, undefined);
     });
   });
 
@@ -427,10 +391,10 @@ describe("frontier", () => {
       });
   });
 
-  it("prints the frontier, then one line per artifact, open lane, review, and thread", () => {
+  it("prints the frontier, then one line per artifact, review, and thread", () => {
     pipeline(3);
     write(DESIGN, read(DESIGN).replace("Decision.", "Decision changed."));
-    thread(REVIEW());
+    thread(REVIEW);
     const id = check()["net-change"];
     assert.equal(rp("check", abs(P(""))), [
       `frontier respond implementation`,
@@ -438,8 +402,8 @@ describe("frontier", () => {
       `artifact design-doc fresh`,
       `artifact implementation stale ${DESIGN}`,
       `net-change ${id}`,
-      "review default unapproved",
-      "thread threads/1-reviewer-default-implementer-implementation.md open awaits implementer",
+      "review unapproved",
+      "thread threads/1-reviewer-implementer-implementation.md open awaits implementer",
       "",
     ].join("\n"));
   });
