@@ -58,11 +58,10 @@ A reviewer's templates also use `review-base`, and its later-turn template:
 - `member-folder`: the member's own folder in the council folder.
 - `published-supporting-folder`: the supporting folder of the council's artifact, from the pipeline folder, without a final slash; empty in a review.
 - `draft`: the copy of the draft that the secretary's last post made; empty in a Position step.
-- `position`, `answer-draft`: flags, true in a Position and in a Respond step.
-- `once-run`: a list of the guardrails marked `once` that the member runs in this step, each `<guardrail> — <its folder>`; and `once-recorded`, the same of those it runs no more: the ones whose record stands, and in a review every one after its Position step, whatever its outcome.
-- `once-read`: a list of those another member runs, each `<guardrail> — run by <member id>: <its folder>`.
+- `position`: a flag, true in a Position step and false in a Respond step; and `confirming`, a flag, true in the Respond step whose answers can confirm the draft: the first on a draft posted without `--open`.
+- `once-run`: a list of the guardrails marked `once` that the member runs in this step, each `<guardrail> — <its folder>`.
+- `once-read`: a list of the other guardrails marked `once` that have a record in this step, each `<guardrail> — run by <member id>: <its folder>`. The member that runs them has here those whose record stands, and in a review, after its Position step, every one.
 - `once-later`: a list of the names of a spec or design doc council's guardrails marked `once`, in a step that gives them to nobody.
-- `document-runner`: a flag, true in the step that gives a spec or design doc council's checks to the member that runs them, whether it has any left to run or not.
 
 `secretary.md` also uses `thread`, `diff`, and `threads`, as above, and:
 

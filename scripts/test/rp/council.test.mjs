@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import {
-  COUNCIL_COMMANDS, RpError, applyStep, continueRound, digestOf, earlierRounds, endTurn, firstStep, newRoundFolder, nextStep, openRound, pathsOf, readRound,
+  COUNCIL_COMMANDS, RpError, applyStep, confirming, continueRound, digestOf, earlierRounds, endTurn, firstStep, newRoundFolder, nextStep, openRound, pathsOf, readRound,
 } from "../../../skills/radical-pipelines/scripts/council.mjs";
 
 const SCRIPT = new URL("../../../skills/radical-pipelines/scripts/council.mjs", import.meta.url).href;
@@ -143,6 +143,14 @@ describe("what comes next in a round", () => {
       assert.deepEqual(next(folder), expected(folder));
       assert.deepEqual(snapshot(folder), before);
     });
+
+  it("confirms a draft in the first response to it alone, unless it was posted with open blocks", () => {
+    const all = [POSITIONS, ["Merge", "open"], ["Respond", READY], ["Settle", "Draft."], ["Respond", OBJECTION], ["Respond", READY], ["Revise", "Draft."], ["Respond", READY]];
+    const folder = round(all), confirms = all.map((_, i) => confirming(folder, i + 1));
+    assert.deepEqual(confirms, [false, false, false, false, true, false, false, true]);
+    // What a member is told of its step holds before anyone has answered it.
+    for (const [i, [kind]] of all.entries()) assert.equal(confirming(round([...all.slice(0, i), [kind]], { n: i + 2 }), i + 1), confirms[i], `step ${i + 1}`);
+  });
 
   it("wakes every member of a larger council, and needs each one's ready", () => {
     const members = ["c", "a", "b"], all = { c: "ready", a: "ready", b: "ready" }, positions = ["Position", { c: "C.", a: "A.", b: "B." }];

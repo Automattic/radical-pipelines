@@ -424,7 +424,7 @@ node rp.mjs council ready <council folder> --role <seat> --step <n>
 
 - `post` answers with a message: the bytes of the file `--body` names, or of standard input for `-`. The secretary's also freezes the draft: it copies `draft/` and `map.md`, following links, to `drafts/<n>/`, which the members read and `land` publishes, and records a digest of the copy: every path, content, and mode.
 - `--open` is the secretary's, for a draft that still holds an open block. A draft posted without it is refused when it cannot be published (§ Publication): `post` builds the publication as `land` would, moving no branch.
-- `ready` is a member's, in a Respond step: it has nothing to add. In a spec or design doc council, the first member's is refused while a check of that step has not passed (§ Checks that run once).
+- `ready` is a member's, in a Respond step. In the first on a draft posted without `--open`, it confirms the draft; in any other, it says the thread holds every change the member wants. In a spec or design doc council, the first member's is refused while a check of that step has not passed (§ Checks that run once).
 
 A command is refused, writing nothing and saying what to do instead, when its step is over or not open yet, when a draft is posted without `--open` after its round is over, when the seat has no turn in it or has answered it, when a member uses `--open` or the secretary `ready`, or when the message is empty.
 

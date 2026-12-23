@@ -164,7 +164,7 @@ describe("a guardrail that runs once, in a review", () => {
       const second = again ? join(councilFolder("reviewer", 2), "checks/1") : record;
       assert.deepEqual(checksOf(councilFolder("reviewer", 2)), [second]);
       assert.equal(existsSync(join(councilFolder("reviewer", 2), "checks")), again);
-      has(assignmentOf(lines, "reviewer-a"), `suite — ${second}`);
+      has(assignmentOf(lines, "reviewer-a"), `suite — ${again ? "" : "run by a: "}${second}`);
       has(assignmentOf(lines, "reviewer-b"), `suite — run by a: ${second}`);
       if (again) outcome(second, "passed");
       hold("reviewer", { ...COMMIT, "messages/1.md": `reply ${REVIEW_THREAD.slice("threads/".length, -".md".length)}\nFinding 1 stands.\n` });

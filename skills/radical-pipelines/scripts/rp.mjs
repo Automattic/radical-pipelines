@@ -11,7 +11,7 @@ import process from "node:process";
 
 // The conversation of a council of several members, in its council folder (council.mjs).
 import {
-  COUNCIL_COMMANDS, COUNCIL_ROLES, MEMBER_ID, RpError, SECRETARY, applyStep, continueRound, digestOf, earlierRounds, endTurn, fail, firstStep, isHash, isObject, misuse, modeOf, newRoundFolder, nextStep,
+  COUNCIL_COMMANDS, COUNCIL_ROLES, MEMBER_ID, RpError, SECRETARY, applyStep, confirming, continueRound, digestOf, earlierRounds, endTurn, fail, firstStep, isHash, isObject, misuse, modeOf, newRoundFolder, nextStep,
   openRound, pathsOf, readRound, roleNameOf, rosterOf, runnerOf, wrong,
 } from "./council.mjs";
 
@@ -1395,23 +1395,20 @@ function seatValuesOf({ role, turn }, step, { artifact, at, later }) {
     review: reviews(role), "review-first": Boolean(step) && reviews(role) && !later, "review-later": Boolean(later),
   };
 }
-// A member's own. A guardrail that runs once is the runner's to run in the step that assigns it, and recorded for the
-// runner in every other; every other member reads its record. A producer council's waits for a draft in the steps that
-// give it no check.
+// A member's own. A guardrail that runs once is the runner's to run in the step that assigns it, until its record stands;
+// every other member, and the runner in every other step, reads its record. A producer council's waits for a draft in the
+// steps that give it no check.
 function memberValuesOf({ role, member }, { folder, next, members, applied: { assigned, checks } }, artifact, config) {
   const runner = runnerOf(members), runs = member.id === runner, position = next.kind === "Position";
   const running = runs && assigned ? checks.filter((check) => !check.stands) : [];
-  const named = ({ guardrail, folder: record }) => `${guardrail} — ${record}`;
   return {
     "other-members": members.filter((id) => id !== member.id).join(", "),
     "member-folder": pathsOf(folder).member(member.id),
     "published-supporting-folder": artifact ? supportingOf(artifact) : "",
-    draft: next.draft ?? "", position, "answer-draft": !position,
-    "once-run": running.map(named),
-    "once-recorded": runs ? checks.filter((check) => !running.includes(check)).map(named) : [],
-    "once-read": runs ? [] : checks.map(({ guardrail, folder: record }) => `${guardrail} — run by ${runner}: ${record}`),
+    draft: next.draft ?? "", position, confirming: confirming(folder, next.step),
+    "once-run": running.map(({ guardrail, folder: record }) => `${guardrail} — ${record}`),
+    "once-read": checks.filter((check) => !running.includes(check)).map(({ guardrail, folder: record }) => `${guardrail} — run by ${runner}: ${record}`),
     "once-later": artifact && !checks.length ? onceOf(config, role.profile).map(({ name }) => name) : [],
-    "document-runner": Boolean(artifact) && runs && assigned,
   };
 }
 // A secretary's own.

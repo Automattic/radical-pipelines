@@ -178,7 +178,7 @@ Each turn of a council of several members is a **round**, a sequence of steps th
 
 1. **Position.** Each member works out the whole result alone, in its own folder: a complete spec or design doc, its revision for what changed, or its own review.
 2. **Merge.** The secretary merges the positions into one draft, with an open block wherever they differ, and a merge map that says where each part came from.
-3. **Respond.** Every member reads the other positions, the draft, and the map, and answers with a message or with `ready`. While any member sends a message, every member responds again.
+3. **Respond.** Every member reads the other positions, the draft, and the map, and answers with a message or with `ready`. In the first response to a draft with no open block, `ready` confirms it; in any other, it says the thread holds every change the member wants. While any member sends a message, every member responds again.
 4. **Revise.** Once every member is ready after messages, the secretary revises the draft with what they agreed, and the members respond to the new one.
 5. **Publish.** When every member is ready on a draft that holds no open block and that nobody has written about, it is confirmed, and `rp land` publishes it.
 

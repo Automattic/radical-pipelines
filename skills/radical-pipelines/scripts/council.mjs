@@ -80,6 +80,9 @@
 //     `rp land --role <council's role>` publishes only on `land`.
 //   readRound(folder)
 //     The data of round.json, or null when the folder is missing.
+//   confirming(folder, step)
+//     Whether the round's step `step`, once applied, confirms its draft when every member answers it `ready`: the first
+//     Respond step on a draft posted without --open. In any other, `ready` says the thread holds all its member wants.
 //   newRoundFolder(rounds)
 //     The path of the council's next round: one past the highest number in `rounds`, which need not exist.
 //   earlierRounds(folder)
@@ -334,6 +337,14 @@ function threadOf(folder, round) {
 
 export const firstStep = (role, members) => ({ action: "wake", step: 1, kind: "Position", seats: seatsOf(role, members, "Position"), draft: null });
 
+// Whether step `n` confirms the draft when every member answers it `ready`: the first Respond step on a draft posted
+// without --open. Nobody has posted about that draft yet.
+function canConfirm(folder, { steps }, n) {
+  const before = steps[n - 2];
+  return steps[n - 1].kind === "Respond" && drafts(before) && answerOf(folder, n - 1, before.seats[0]).kind !== "open";
+}
+export const confirming = (folder, n) => canConfirm(folder, readRound(folder), n);
+
 // What comes next in `round`, whoever is configured.
 function stepAfter(folder, round) {
   const { role, members, steps } = round, n = steps.length, last = steps.at(-1);
@@ -346,9 +357,9 @@ function stepAfter(folder, round) {
   if (missing.length) return wake(n, last.kind, missing);
   if (last.kind === "Position") return wake(n + 1, "Merge");
   if (drafts(last)) return wake(n + 1, "Respond");
-  // The Respond steps on the last draft: when the first is all `ready`, nobody has posted about it.
+  // The Respond steps on the last draft.
   const drafted = steps.findLastIndex(drafts), responds = n - 1 - drafted, ready = answers[n - 1].every((answer) => answer.kind === "ready");
-  if (ready && responds === 1 && answers[drafted][0].kind !== "open") return { action: "land", draft, digest: answers[drafted][0].digest };
+  if (ready && canConfirm(folder, round, n)) return { action: "land", draft, digest: answers[drafted][0].digest };
   if (posted >= MAX_DRAFTS) return { action: "stalled", reason: "eight drafts without agreement" };
   if (!ready && responds < MAX_RESPONDS) return wake(n + 1, "Respond");
   return wake(n + 1, responds > 1 && responds < MAX_RESPONDS ? "Revise" : "Settle");
@@ -375,12 +386,11 @@ const outcomeOf = (record) => { const line = textOf(join(record, "outcome.md"))?
 const stands = (record) => outcomeOf(record) === "passed";
 
 // The number of the draft step `n` gives the runner to check, 0 for a review, whose Position checks the round's commit;
-// null when the step gives it no check. A producer council's checks run in the first Respond step on a draft posted to be
-// confirmed that holds files.
+// null when the step gives it no check. A producer council's checks run in the step that can confirm a draft that holds
+// files.
 function checkedDraft(folder, round, n) {
-  const { kind } = round.steps[n - 1], before = round.steps[n - 2];
-  if (round.role === REVIEWER) return kind === "Position" ? 0 : null;
-  if (kind !== "Respond" || !drafts(before) || answerOf(folder, n - 1, before.seats[0]).kind === "open") return null;
+  if (round.role === REVIEWER) return round.steps[n - 1].kind === "Position" ? 0 : null;
+  if (!canConfirm(folder, round, n)) return null;
   const draft = round.steps.slice(0, n).filter(drafts).length;
   return filesIn(join(postedDraft(folder, draft), "files")).length ? draft : null;
 }
