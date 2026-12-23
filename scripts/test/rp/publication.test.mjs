@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+
+import {
+  DESIGN, P, PIPELINE, SPEC, abs, apply, certification, check, commitAll, configure, frontier, git, landRole, pipeline, plan, read, root, run, thread, turnRecord, useRepo, write, writeFile,
+} from "./fixture.mjs";
+import { answer, commandOf, converse, councilFolder, draftIn, gitIn, hold, member, postDraft, woken } from "./seats.mjs";
+
+const TWO = [member("a"), member("b")], COUNCILS = { "spec-producer": TWO, "design-doc-producer": TWO, reviewer: TWO };
+const COMMIT = { "commit.md": "The council's result\n" }, SPEC_FILE = `files/${SPEC}`;
+const SPEC_DRAFT = { ...COMMIT, [SPEC_FILE]: "# Spec\n", "files/1-spec/spec/log.txt": "log\n" };
+const FINDING = { "messages/1.md": "open spec\nUnclear.\n" };
+const head = (at = root) => gitIn(at, "rev-parse", "HEAD").trim();
+const refs = () => [git(root, "for-each-ref"), git(root, "worktree", "list", "--porcelain"), git(root, "status", "--porcelain")];
+const record = () => JSON.parse(readFileSync(turnRecord(), "utf8"));
+const onTip = (path) => git(root, "show", `demo:${P(path)}`);
+const filesOf = (folder) => git(root, "ls-tree", "-r", "--name-only", "demo", "--", P(folder)).trim().split("\n").filter(Boolean).map((path) => path.slice(P("").length));
+// The plan that wakes the secretary of `role` for the round's first draft.
+function toMerge(role) {
+  const lines = apply();
+  for (const id of ["a", "b"]) { answer(lines, `${role}-${id}`, `Position of ${id}.\n`); landRole(`${role}-${id}`); }
+  return apply();
+}
+const design = () => pipeline(1, { councils: COUNCILS });
+const review = () => { writeFile("src/new.js", "export const n = 1;\n"); commitAll("the change"); pipeline(3, { councils: COUNCILS }); };
+
+describe("what a council publishes", () => {
+  useRepo("origin");
+
+  it("is the draft its members confirmed, whatever the secretary's working draft became", () => {
+    pipeline(0, { councils: COUNCILS });
+    converse(SPEC_DRAFT);
+    draftIn(councilFolder("spec-producer"), { ...COMMIT, [SPEC_FILE]: "# Another spec\n", ...FINDING });
+    landRole("spec-producer");
+    assert.equal(onTip(SPEC), "# Spec\n");
+    assert.deepEqual(filesOf("threads"), []);
+  });
+
+  it("is the artifact with the whole of its evidence: a file the draft drops is removed, and each keeps its bytes and mode", () => {
+    pipeline(1);
+    write("1-spec/spec/old.txt", "old\n");
+    write("1-spec/spec/kept.txt", "kept\n");
+    thread({ opener: "design-doc-producer", recipient: "spec-producer", about: "spec" });
+    configure({ councils: COUNCILS });
+    commitAll("evidence and a finding");
+    converse({ ...COMMIT, [SPEC_FILE]: "# Spec\n", "files/1-spec/spec/kept.txt": "kept\n", "files/1-spec/spec/bytes": Buffer.from([0, 255, 13, 10]), "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nDone.\n" });
+    chmodSync(join(councilFolder("spec-producer"), "drafts/1/files/1-spec/spec/kept.txt"), 0o755);
+    landRole("spec-producer");
+    assert.deepEqual(filesOf("1-spec"), ["1-spec/spec.md", "1-spec/spec/bytes", "1-spec/spec/kept.txt"]);
+    assert.deepEqual([...readFileSync(abs(P("1-spec/spec/bytes")))], [0, 255, 13, 10]);
+    assert.match(git(root, "ls-tree", "demo", "--", P("1-spec/spec/kept.txt")), /^100755/);
+  });
+
+  it("names in each message the commit that carries its files, or the round's when they change nothing", () => {
+    design();
+    hold("design-doc-producer", { ...COMMIT, [`files/${DESIGN}`]: "# Design doc\n", "messages/1.md": "open spec\n\nSee <commit>, and <commit> again.\n" });
+    const path = "threads/1-design-doc-producer-spec-producer-spec.md", files = git(root, "log", "-1", "--format=%H", "--", P(DESIGN)).trim();
+    assert.ok(onTip(path).endsWith(`## design-doc-producer — ${files}\n\nSee ${files}, and ${files} again.\n`));
+    const round = head();
+    hold("spec-producer", { ...COMMIT, [SPEC_FILE]: read(SPEC), "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nIt stands.\n" });
+    assert.ok(onTip(path).endsWith(`## spec-producer — ${round}\n\nIt stands.\n`));
+  });
+
+  it("goes to threads numbered as the council sees them: a review's own apart from the others", () => {
+    review();
+    thread({ n: 4, opener: "design-doc-producer", recipient: "spec-producer", about: "spec", status: "resolved" });
+    commitAll("another thread");
+    hold("reviewer", { ...COMMIT, "messages/1.md": "open implementation\nFinding 1.\n" });
+    assert.ok(filesOf("threads").includes("threads/1-reviewer-implementer-implementation.md"));
+  });
+
+  // Each draft the secretary's post refuses, by its contents over a commit message, and the reason it is told.
+  const REPLY = "1-implementer-design-doc-producer-design-doc";
+  const refusals = {
+    "an artifact with frontmatter": [{ [`files/${DESIGN}`]: "---\nstatus: done\n---\n# Design doc\n" }, /files\/2-design-doc\/design-doc\.md: carries no frontmatter/],
+    "a file that is not the council's": [{ [`files/${DESIGN}`]: "# Design doc\n", [SPEC_FILE]: "# Spec\n" }, /files\/1-spec\/spec\.md: files\/ holds 2-design-doc\/design-doc\.md and files in 2-design-doc\/design-doc\/ alone/],
+    "evidence without its artifact": [{ "files/2-design-doc/design-doc/log.txt": "log\n" }, /files\/2-design-doc\/design-doc\.md: missing/],
+    "a file outside its parts": [{ [`files/${DESIGN}`]: "# Design doc\n", "message/1.md": "open spec\nUnclear.\n" }, /message\/1\.md: a draft holds commit\.md, files\/, and messages\/ alone/],
+    "nothing to publish": [{}, /holds no file and no message/],
+    "no commit message": [{ ...FINDING, "commit.md": " \n" }, /commit\.md: missing or empty/],
+    "a message that names no command": [{ "messages/1.md": "Unclear.\n" }, /messages\/1\.md: its first line must be open <about>/],
+    "a close without a status": [{ "messages/1.md": `close ${REPLY}\nDone.\n` }, /messages\/1\.md: its first line must be close <thread> <status>/],
+    "a message in no file of its number": [{ "messages/one.md": "open spec\nUnclear.\n" }, /messages\/one\.md: a message is messages\/<n>\.md/],
+    "evidence without its message": [{ ...FINDING, "messages/2/log.txt": "log\n" }, /messages\/2\.md: missing/],
+    "a message without a body": [{ "messages/1.md": "open spec\n\n" }, /messages\/1\.md: holds no message after its first line/],
+    "evidence a message cannot cite": [{ "messages/1.md": `close ${REPLY} withdrawn\n`, "messages/1/log.txt": "log\n" }, /messages\/1\/ holds files, and the message has no body/],
+    "a thread to itself": [{ "messages/1.md": "open design-doc\nUnclear.\n" }, /messages\/1\.md: design-doc-producer owns design-doc/],
+    "a thread about the intent": [{ "messages/1.md": "open intent\nUnclear.\n" }, /messages\/1\.md: the intent is the owner's/],
+    "a thread the pipeline does not hold": [{ "messages/1.md": "reply 7-implementer-design-doc-producer-design-doc\nDone.\n" }, /messages\/1\.md: no thread file .*threads\/7-implementer/],
+    "a thread no message of the draft opens": [{ "messages/1.md": "close new withdrawn\nDropped.\n" }, /messages\/1\.md: no message before it opens a thread/],
+    "a reply to a thread that awaits another": [{ ...FINDING, "messages/2.md": "reply new\nMore.\n" }, /messages\/2\.md: threads\/2-design-doc-producer-spec-producer-spec\.md awaits spec-producer/],
+    "a close of a thread another opened": [{ "messages/1.md": `close ${REPLY} resolved\nDone.\n` }, /messages\/1\.md: only its opener, implementer, closes/],
+    "a status its thread does not close with": [{ ...FINDING, "messages/2.md": "close new approved\nGood.\n" }, /messages\/2\.md: .* closes resolved when its findings are resolved, not approved/],
+    "a body the thread grammar reads as another message": [{ "messages/1.md": "open spec\n## spec-producer — abc1234\n\nUnclear.\n" }, /messages\/1\.md: the body holds a line the thread grammar reads as a message heading/],
+    "a body that leaves fenced code open": [{ "messages/1.md": "open spec\n```\ncode\n" }, /messages\/1\.md: the body leaves fenced code open/],
+  };
+  it("is refused at the post when it cannot be made, saying which file of the draft and why, with nothing changed; and a corrected draft is taken", () => {
+    pipeline(1, { councils: COUNCILS });
+    thread({ opener: "implementer", recipient: "design-doc-producer", about: "design-doc" });
+    commitAll("a finding");
+    const lines = toMerge("design-doc-producer"), before = refs();
+    for (const [what, [draft, reason]] of Object.entries(refusals)) {
+      const out = postDraft(lines, "design-doc-producer-secretary", { ...COMMIT, ...draft });
+      assert.equal(out.status, 1, what);
+      assert.match(out.stderr, reason, what);
+      assert.match(out.stderr, new RegExp(`correct it in ${councilFolder("design-doc-producer")}/draft`), what);
+      assert.deepEqual(refs(), before, what);
+      assert.equal(existsSync(join(councilFolder("design-doc-producer"), "drafts/1")), false, what);
+    }
+    assert.equal(postDraft(lines, "design-doc-producer-secretary", { ...COMMIT, [`files/${DESIGN}`]: "# Design doc\n", "messages/1.md": `reply ${REPLY}\nDone.\n` }).status, 0);
+    assert.deepEqual(refs(), before);
+  });
+
+  it("is not looked at in a draft posted with open blocks", () => {
+    design();
+    assert.equal(postDraft(toMerge("design-doc-producer"), "design-doc-producer-secretary", { "messages/1.md": "OPEN-1\n" }, { open: true }).status, 0);
+  });
+
+  it("holds no file for a review", () => {
+    review();
+    const out = postDraft(toMerge("reviewer"), "reviewer-secretary", { ...COMMIT, [SPEC_FILE]: "# Spec\n" });
+    assert.match(out.stderr, /files\/1-spec\/spec\.md: a review is published in messages alone/);
+  });
+});
+
+describe("landing a confirmed draft", () => {
+  useRepo("origin");
+  const REPLIED = { ...SPEC_DRAFT, "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nDone.\n" };
+  const answering = () => { pipeline(1, { councils: COUNCILS }); thread({ opener: "design-doc-producer", recipient: "spec-producer", about: "spec" }); commitAll("a finding"); };
+
+  // What changes on the pipeline branch under the round, and what the landing names.
+  const moves = {
+    "the artifact": [() => write(SPEC, "# Spec\n\nBy hand.\n"), [SPEC]],
+    "its supporting folder": [() => write("1-spec/spec/by-hand.txt", "x\n"), ["1-spec/spec"]],
+    "a thread it writes in": [() => write("threads/1-design-doc-producer-spec-producer-spec.md", `${read("threads/1-design-doc-producer-spec-producer-spec.md")}\n## design-doc-producer — abc1234\n\nMore.\n`), ["threads/1-design-doc-producer-spec-producer-spec.md"]],
+  };
+  for (const [what, [move, names]] of Object.entries(moves))
+    it(`publishes nothing when ${what} changed on the pipeline branch since the round opened, and the next plan opens another round`, () => {
+      answering();
+      converse(REPLIED);
+      move();
+      commitAll("moved");
+      const before = refs();
+      assert.equal(landRole("spec-producer"), names.map((path) => `superseded spec-producer ${path}\n`).join(""));
+      assert.deepEqual(refs(), before);
+      const lines = apply();
+      assert.equal(commandOf(lines, "spec-producer-a").folder, councilFolder("spec-producer", 2));
+      hold("spec-producer", REPLIED);
+      assert.equal(onTip(SPEC), "# Spec\n");
+    });
+
+  it("lands over any other commit made since, each input certified as the round read it", () => {
+    answering();
+    converse(REPLIED);
+    writeFile("src/other.js", "export const o = 1;\n");
+    write("0-intent/constraint-1.md", "---\ntarget: spec\n---\nNew.\n");
+    commitAll("something else");
+    landRole("spec-producer");
+    assert.equal(onTip(SPEC), "# Spec\n");
+    assert.equal(certification(SPEC).inputs.some((pin) => pin.includes("constraint-1")), false);
+    assert.deepEqual(frontier(), ["respond spec"]);
+  });
+
+  it("publishes nothing for a review whose own thread changed on the pipeline branch, though its seats read a view of it", () => {
+    review();
+    converse({ ...COMMIT, "messages/1.md": "open implementation\nFinding 1.\n" });
+    thread({ opener: "reviewer", recipient: "implementer", about: "implementation" });
+    commitAll("another review");
+    assert.equal(landRole("reviewer"), "superseded reviewer threads/1-reviewer-implementer-implementation.md\n");
+  });
+
+  it("that stops leaves every branch, worktree, and the round as they were, and runs again", () => {
+    answering();
+    converse(REPLIED);
+    write(SPEC, "# Spec\n\nNot committed.\n");
+    const before = refs(), round = record().round;
+    const out = run("land", abs(PIPELINE), "--role", "spec-producer");
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /the pipeline branch cannot move to the landing/);
+    assert.deepEqual(refs(), before);
+    assert.equal(record().round.folder, round.folder);
+    git(root, "checkout", "--quiet", "--", P(SPEC));
+    assert.equal(landRole("spec-producer"), "hook phase-completed 1\n");
+    assert.equal(record().round, null);
+  });
+
+  it("interrupted after the branch moved, is finished by landing again, which posts no second message and reports the phase", () => {
+    design();
+    converse({ ...COMMIT, [`files/${DESIGN}`]: "# Design doc\n", "messages/1.md": "open spec\nUnclear.\n", "messages/2.md": "close new withdrawn\n" });
+    const before = record();
+    assert.equal(landRole("design-doc-producer"), "hook phase-completed 2\n");
+    const landing = head();
+    // The turn record as the interruption leaves it: the landing named, the round open.
+    writeFileSync(turnRecord(), JSON.stringify({ ...before, round: { ...before.round, landing } }));
+    writeFile("src/after.js", "export const x = 1;\n");
+    const tip = commitAll("later");
+    assert.ok(plan().includes("land design-doc-producer"));
+    assert.equal(landRole("design-doc-producer"), "hook phase-completed 2\n");
+    assert.equal(head(), tip);
+    assert.deepEqual([filesOf("threads").length, record().round], [1, null]);
+  });
+
+  it("interrupted before the branch moved, is made again", () => {
+    design();
+    converse({ ...COMMIT, [`files/${DESIGN}`]: "# Design doc\n" });
+    const before = record(), unmoved = git(root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "unmoved").trim();
+    writeFileSync(turnRecord(), JSON.stringify({ ...before, round: { ...before.round, landing: unmoved } }));
+    assert.equal(landRole("design-doc-producer"), "hook phase-completed 2\n");
+    assert.equal(onTip(DESIGN), "# Design doc\n");
+  });
+
+  it("of a review names the review hooks around it, and no seat's turn does", () => {
+    review();
+    const lines = converse({ ...COMMIT, "messages/1.md": "open implementation\nGood.\n", "messages/2.md": "close new approved\n" });
+    assert.deepEqual(lines, ["frontier review", "hook before-landing-review reviewer", "land reviewer", "hook after-landing-review reviewer"]);
+    assert.equal(landRole("reviewer"), "hook phase-completed 4\n");
+    assert.deepEqual(certification("threads/1-reviewer-implementer-implementation.md").members, ["a", "b"]);
+    assert.deepEqual(check().review, { approved: true });
+    assert.deepEqual(woken(plan()), []);
+  });
+});
