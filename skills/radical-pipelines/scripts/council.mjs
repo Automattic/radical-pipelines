@@ -475,12 +475,16 @@ function messageOf(args, command) {
   return /\S/.test(message.toString("utf8")) ? message : wrong(command, `the message ${given === "-" ? "on standard input" : `in ${given}`} is empty`,
     "write it on standard input, or in the file --body names, and run the command again");
 }
-// Refuses the runner's answer while a check of its step has none of the outcomes `accepted`, saying what to do.
-function requireChecks({ round, step, seat }, command, accepted, instead) {
+// Refuses the runner's answer while a check of its step has none of the outcomes `accepted`, saying all there is to do
+// next, the running as `run` states it for that step.
+function requireChecks({ round, step, seat }, command, accepted, run) {
   const record = seat === roleNameOf(round.role, runnerOf(round.members)) && step.checks.find((each) => !accepted.includes(outcomeOf(each)));
   if (!record) return;
-  const outcome = outcomeOf(record), path = join(record, "outcome.md");
-  wrong(command, `${checkOf(record).guardrail} ${outcome ? `has not passed: ${path} says ${outcome}` : `has no outcome: ${path} has no first line ${OUTCOMES.join(", ")}`}`, instead);
+  const { guardrail } = checkOf(record), outcome = outcomeOf(record), path = join(record, "outcome.md"), blocker = "report it as a blocker, and stop";
+  if (outcome) wrong(command, `${guardrail} has not passed: ${path} says ${outcome}`, outcome === "failed" ? `post its result with council post; when the council cannot correct the failure, ${blocker}` : blocker);
+  wrong(command, `${guardrail} has no outcome: ${path} has no first line ${OUTCOMES.join(", ")}`,
+    `you run this check for the whole council, and you alone write its record: ${run} the check that ${join(record, "check.json")} states, save its full output in that folder, then write outcome.md there, last: ` +
+    "a first line passed, failed, or, when its environment kept the check from running or cut it off, blocked, then the commands you ran. Then run this command again");
 }
 // Freezes the secretary's draft and map as the round's next posted draft, once `accept` lets the copy through, and returns
 // the copy's digest. A copy already at its path is of a post interrupted before its answer, which nobody has read.
@@ -502,7 +506,7 @@ async function cmdPost(args, publishable) {
   const command = "council post", turn = turnOf(args, command);
   if (args.open && !drafts(turn.step)) wrong(command, "--open is the secretary's, for a draft that holds an open block", "run the command again without --open");
   // A review's checks are assigned in its Position alone, whatever their outcome the members' to judge.
-  if (turn.step.kind === "Position") requireChecks(turn, command, OUTCOMES, "run the check, write its outcome there, and run the command again");
+  if (turn.step.kind === "Position") requireChecks(turn, command, OUTCOMES, "run in your worktree");
   const message = messageOf(args, command);
   if (!drafts(turn.step)) return record(turn, command, "post", message);
   const digest = await freeze(turn, command, async (round, draft) => {
@@ -513,9 +517,9 @@ async function cmdPost(args, publishable) {
 }
 
 function cmdReady(args) {
-  const command = "council ready", turn = turnOf(args, command), { step } = turn;
+  const command = "council ready", turn = turnOf(args, command), { folder, round, step } = turn;
   if (step.kind !== "Respond") wrong(command, `${step.kind} is answered with a message`, `run node rp.mjs ${COUNCIL_COMMANDS["council post"].usage}`);
-  requireChecks(turn, command, ["passed"], "run the check when it has no outcome; when it failed, post its result with council post; when it is blocked, report it as a blocker");
+  requireChecks(turn, command, ["passed"], `in the pipeline folder of your worktree, replace the artifact and its supporting folder with a copy of what ${join(postedDraft(folder, round.steps.filter(drafts).length), "files")} holds, then run`);
   record(turn, command, "ready");
 }
 

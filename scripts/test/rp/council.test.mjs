@@ -674,12 +674,12 @@ describe("checks that run once", () => {
     const members = ["b", "a"], folder = round([["Position", { b: "B.", a: "A." }], MERGED], { members });
     apply(folder, { members, guardrails: [TESTS, LINT] });
     const [runner, other] = seats("b", "a"), at = (n) => join(folder, "checks", String(n));
-    await refused(folder, /council ready: tests has no outcome: .*checks\/1\/outcome\.md has no first line passed, failed, blocked\nrun the check/, () => ready(folder, runner, 3));
+    await refused(folder, /council ready: tests has no outcome: .*checks\/1\/outcome\.md has no first line passed, failed, blocked\n.*copy of what .*\/drafts\/1\/files holds.* the check that .*\/checks\/1\/check\.json states/, () => ready(folder, runner, 3));
     outcome(at(1), "passed");
     await refused(folder, /lint has no outcome: .*checks\/2\/outcome\.md has no first line/, () => ready(folder, runner, 3));
-    for (const first of ["failed", "blocked"]) {
-      outcome(at(2), first);
-      await refused(folder, new RegExp(`lint has not passed: .* says ${first}\n.*post its result with council post`), () => ready(folder, runner, 3));
+    for (const [says, instead] of [["failed", "post its result"], ["blocked", "report it as a blocker"]]) {
+      outcome(at(2), says);
+      await refused(folder, new RegExp(`lint has not passed: .* says ${says}\n${instead}`), () => ready(folder, runner, 3));
     }
     assert.deepEqual(await ready(folder, other, 3), { stdout: "step 3 answered: end your turn\n" });
     outcome(at(2), "passed");
@@ -717,7 +717,7 @@ describe("checks that run once", () => {
     for (const [i, says] of ["passed", "failed", "blocked"].entries()) {
       const folder = review({ n: i + 1, commit: String(i).repeat(40) }), [a, b] = [`${REVIEW}-a`, `${REVIEW}-b`];
       apply(folder, { guardrails: [TESTS, LINT] });
-      const lacks = (name, n) => refused(folder, new RegExp(`council post: ${name} has no outcome: .*checks/${n}/outcome\\.md has no first line passed, failed, blocked\nrun the check, write its outcome`), () => post(folder, a, 1));
+      const lacks = (name, n) => refused(folder, new RegExp(`council post: ${name} has no outcome: .*checks/${n}/outcome\\.md has no first line passed, failed, blocked\n.* the check that .*/checks/${n}/check\\.json states`), () => post(folder, a, 1));
       await lacks("tests", 1);
       outcome(join(folder, "checks/1"), says);
       await lacks("lint", 2);
