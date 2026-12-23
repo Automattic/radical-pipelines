@@ -64,7 +64,7 @@ Research for the v4 redesign. Sources are official docs. For opencode, some fact
   The notification is a synthetic message `<subagent sessionID=… state=completed|error|cancelled>` posted to the parent, so it covers both finishing and failing. Only `mode: subagent` or `mode: all` agents can be launched. [tools#subagent](https://opencode.ai/v2/docs/tools/)
 - **Model.** The per-call `model` overrides the agent's configured `model`, which overrides the parent's model. [agents](https://opencode.ai/v2/docs/agents/)
 - **Working directory.** A child session is created **at its parent's location** *(OpenAPI: "A parentID creates a linked child session at its parent's location")*. The `subagent` tool has no directory or worktree parameter. The Code Mode tool `opencode.session_move` can move **another session by `sessionID`** to a directory. Whether that is allowed for a running child subagent is **unconfirmed**.
-- **Parallelism and depth.** Several background subagents can run at once. Nesting depth defaults to 1 (`experimental.subagent_depth`).
+- **Parallelism and depth.** Several background subagents can run at once. Nesting depth defaults to 1 (`experimental.subagent_depth`), and to 2 from v2.6.0 *(binary, v2.6.7)*.
 - **Tools and permissions.** The child uses **its own agent's permissions**, not a subset of the parent's. [permissions](https://opencode.ai/v2/docs/permissions/)
 - **Messaging.** There is **no peer-to-peer tool**: a child can report only through its final result. The parent can follow up with `sessionID`.
 - **Restart.** On a server restart, sessions that were working are resumed with "The server restarted while you were working…" (capped at 10 attempts), and running background subagents are recovered. *(binary)*

@@ -13,7 +13,7 @@ The orchestrator drives roles with opencode's own primitives, as [`tools/opencod
 - **Turn end and failure.** A background run posts the parent a message tagged with the child's `sessionID` and a `state` of `completed`, `error`, or `cancelled`, carrying the final reply.
 - **Stop.** `POST /api/session/<id>/interrupt` stops a running session and keeps it, so the role's transcript survives; it returns `interrupted: false` for an idle one. `GET /api/session?parentID=<id>` lists a role's subagents to interrupt them too. Deleting a session would destroy the transcript, so nothing deletes one.
 - **Health ticks.** The `automation.create` Code Mode tool, given a `prompt` action with no `to`, wakes the calling session with that prompt on an interval of at least one minute. Automations are on by default; `"automations": false` turns them off. Session state is read through `opencode api`.
-- **Delegation by roles.** `experimental.subagent_depth` defaults to 1, which stops a role from spawning subagents. The setup actions require at least 2.
+- **Delegation by roles.** A role can spawn subagents when `experimental.subagent_depth` is at least 2, which the setup actions require. That is the default from opencode v2.6.0; before it, the default is 1.
 
 ### Gaps accepted
 

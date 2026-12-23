@@ -4,7 +4,7 @@ Run `opencode api` commands with your shell tool. The plugin registers each prof
 
 ## Setup actions
 
-Verify that `opencode api GET /api/plugin` lists `radical-pipelines@<version>`, that the Code Mode tool `automation.list` runs, and that the opencode configuration sets `experimental.subagent_depth` to at least `2`. Otherwise stop setup and point the owner to the README's opencode installation section.
+Verify that `opencode api GET /api/plugin` lists `radical-pipelines@<version>`, that the Code Mode tool `automation.list` runs, and that `experimental.subagent_depth` in the opencode configuration is at least `2`, or is absent on opencode 2.6.0 or newer. Otherwise stop setup and point the owner to the README's opencode installation section.
 
 ## Spawn
 

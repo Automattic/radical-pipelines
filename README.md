@@ -165,7 +165,7 @@ The skill at `skills/radical-pipelines/` and the agent profiles in `agents/` are
 
 Radical Pipelines supports stable opencode v2.4 or newer (the `opencode` binary). Install it through opencode's global plugin configuration using its Git source.
 
-Add RP to the `plugins` array in your global `~/.config/opencode/opencode.json`, and set the experimental `subagent_depth` to at least 2, so the roles the orchestrator spawns can delegate to their own subagents:
+Add RP to the `plugins` array in your global `~/.config/opencode/opencode.json`, and set the experimental `subagent_depth` to at least 2, so the roles the orchestrator spawns can delegate to their own subagents. From opencode v2.6.0 that is the default, and you can leave it out:
 
 ```jsonc
 {
@@ -185,7 +185,7 @@ Then restart the opencode service:
 opencode service restart
 ```
 
-A single restart is enough — the plugin finishes its setup before opencode scans agents, so the skill and every agent are usable as soon as the service is back. Before its first run, the orchestrator checks that the plugin is loaded, `subagent_depth` is at least 2, and automations are available, and stops with a pointer to this section when one is not.
+A single restart is enough — the plugin finishes its setup before opencode scans agents, so the skill and every agent are usable as soon as the service is back. Before its first run, the orchestrator checks that the plugin is loaded, `subagent_depth` is at least 2, set or by default, and automations are available, and stops with a pointer to this section when one is not.
 
 The orchestrator drives roles with opencode's own primitives: it creates each role as a child session, moves it to its worktree, starts and wakes it with the `subagent` tool, learns that it finished or failed from opencode's completion notice, and runs health ticks as automations. The plugin ships only what opencode lacks:
 
