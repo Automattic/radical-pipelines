@@ -84,7 +84,7 @@ Your assignment lists under **Malformed files** the council's files that `rp che
   - `open <about>`, `<about>` being `spec`, `design-doc`, or `implementation`, opens a thread to that artifact's owner.
   - `reply <thread>` answers in a thread.
   - `close <thread> <status>` closes it `approved` for a review, `resolved` for any other, or `withdrawn`.
-  - `escalate <cites>` takes a question to the owner of the intent, `<cites>` being `0-intent/intent.md` when the members differ on what the intent means, else a path from the pipeline folder or the name of a file in `messages/<n>/`.
+  - `escalate <cites>` takes a question to the owner of the intent, `<cites>` being a path from the pipeline folder or the name of a file in `messages/<n>/`.
 - `<thread>` is the thread's file name without `.md`, or `new` for the thread an earlier message of this draft opens.
 - Where a message names the commit that carries the draft's change, `<commit>` in the members' form, or in a review the commit reviewed, write `<this-commit>`: `rp` replaces it.
 - `messages/<n>/` holds the files that message rests on, which it cites by file name.
@@ -96,7 +96,7 @@ Your assignment lists under **Malformed files** the council's files that `rp che
 **Outcome**
 
 - The intent's Goal and constraints decide first, then observation: an observation is set aside only by another observation, never by a count of members.
-- In a spec or a design doc, where the members differ after real attempts on both sides, the position that more than half of all the members hold goes in. With no such position, what one side would add and the other leave out stays out; between alternatives, the position of the member first in **Members** that holds one of them goes in. A difference on what the intent means, turning on its words, goes to the owner of the intent instead, in an `escalate` message that quotes those words and states each reading.
+- In a spec or a design doc, where the members differ after real attempts on both sides, the position that more than half of all the members hold goes in. With no such position, what one side would add and the other leave out stays out; between alternatives, the position of the member first in **Members** that holds one of them goes in.
 - A review is not voted. A finding that a member still holds as one that must change before merging goes in as such, with its evidence, however few hold it; when other members reject it, the review says so in one sentence with their reason. The review approves only when no member holds such a finding.
 - A review holds its findings, the outcome of each guardrail, and the verdict. What the council considered and dropped stays in the map.
 - A position that did not go in is a dissent: record it in the map in its holder's words, beside what went in. Where the document's form has a place for what was left out, it also gets one line there with its grounds.

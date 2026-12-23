@@ -134,7 +134,7 @@ status: open | approved | resolved | withdrawn | escalated | answered
 opener: <role>
 recipient: <role>
 about: intent | spec | design-doc | implementation
-cites: <thread path | evidence path | intent path>
+cites: <thread path | evidence path>
 ---
 ```
 
