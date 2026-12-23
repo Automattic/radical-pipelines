@@ -546,8 +546,8 @@ describe("checks that run once", () => {
     assert.deepEqual(apply(folder, { guardrails: [TESTS, LINT] }), { assigned: true, checks: [check(folder), check(folder, 2, false, "lint")] });
     assert.deepEqual(JSON.parse(readFileSync(join(folder, "checks/1/check.json"), "utf8")), { guardrail: "tests", text: TESTS.text, commit: C1 });
     assert.deepEqual(readRound(folder).steps[0].checks, [join(folder, "checks/1"), join(folder, "checks/2")]);
-    outcome(join(folder, "checks/1"), "failed");
-    outcome(join(folder, "checks/2"), "blocked");
+    outcome(join(folder, "checks/1"), "passed");
+    outcome(join(folder, "checks/2"), "failed");
     const later = round([[...POSITIONS, { checks: readRound(folder).steps[0].checks }], MERGED], { role: REVIEW });
     assert.deepEqual(apply(later), { assigned: false, checks: [check(folder, 1, true), check(folder, 2, false, "lint")] });
     assert.deepEqual(readRound(later).steps.at(-1).checks, []);
@@ -583,12 +583,12 @@ describe("checks that run once", () => {
     }
   });
 
-  it("in the same step, keep a record that passed, failed, or has no outcome, and give a new one for one that was blocked, only while the runner has not answered", () => {
+  it("in the same step, keep a record that passed or has no outcome, and give a new one for one that failed or was blocked, only while the runner has not answered", () => {
     for (const [i, [first, folderOf]] of [["passed", review], ["failed", review], ["blocked", review], ["Passed, I think", review], [null, review], ["passed", drafted], ["failed", drafted], ["blocked", drafted], [null, drafted]].entries()) {
       const folder = folderOf({ n: i + 1, commit: String(i).repeat(40) }), role = readRound(folder).role;
       apply(folder);
       if (first) outcome(join(folder, "checks/1"), first);
-      const expected = first === "blocked" ? check(folder, 2) : check(folder, 1, ["passed", "failed"].includes(first));
+      const expected = ["failed", "blocked"].includes(first) ? check(folder, 2) : check(folder, 1, first === "passed");
       assert.deepEqual(apply(folder), { assigned: true, checks: [expected] }, String(first));
       assert.deepEqual(apply(folder), { assigned: true, checks: [expected] }, String(first));
       const last = readRound(folder).steps.length;
@@ -598,12 +598,13 @@ describe("checks that run once", () => {
     }
   });
 
-  it("are not run again in a later round on the same files by the same text, once they passed or failed", () => {
-    const text = { name: "tests", text: "Run `npm run test:all`." };
+  it("are not run again in a later round on the same files by the same guardrail and text, once they passed", () => {
+    const text = { name: "tests", text: "Run `npm run test:all`." }, renamed = { ...TESTS, name: "suite" };
     // Each case: what the first round's check had, what the second round's changes, and whether the record is reused.
     const cases = [
-      ["passed", {}, true], ["failed", {}, true], ["blocked", {}, false], [null, {}, false],
-      ["passed", { guardrails: [text] }, false], ["passed", { commit: C2 }, false], ["passed", { commit: C2, sameFiles: (a, b) => a === C1 && b === C2 }, "review"], ["passed", { files: { "1-spec/spec.md": "# Another\n" } }, false],
+      ["passed", {}, true], ["failed", {}, false], ["blocked", {}, false], [null, {}, false],
+      ["passed", { guardrails: [text] }, false], ["passed", { guardrails: [renamed] }, false], ["failed", { commit: C2, sameFiles: () => true }, false],
+      ["passed", { commit: C2 }, false], ["passed", { commit: C2, sameFiles: (a, b) => a === C1 && b === C2 }, "review"], ["passed", { files: { "1-spec/spec.md": "# Another\n" } }, false],
       ["passed", { files: { "1-spec/spec.md": "# Spec\n", "1-spec/spec/log.txt": "ok\n" } }, false],
     ];
     for (const kind of ["review", "producer"])
@@ -615,7 +616,7 @@ describe("checks that run once", () => {
         apply(old);
         if (first) outcome(join(old, "checks/1"), first);
         const before = snapshot(old), folder = make(2, commit, files), same = reused === true || reused === kind;
-        assert.deepEqual(apply(folder, options), { assigned: true, checks: [same ? check(old, 1, true) : check(folder)] }, `${kind}: ${JSON.stringify([first, commit, files, options])}`);
+        assert.deepEqual(apply(folder, options), { assigned: true, checks: [same ? check(old, 1, true) : check(folder, 1, false, options.guardrails?.[0].name)] }, `${kind}: ${JSON.stringify([first, commit, files, options])}`);
         assert.deepEqual(snapshot(old), before);
       }
   });
@@ -644,9 +645,9 @@ describe("checks that run once", () => {
     const members = ["b", "a"], folder = round([["Position", { b: "B.", a: "A." }], MERGED], { members });
     apply(folder, { members, guardrails: [TESTS, LINT] });
     const [runner, other] = seats("b", "a"), at = (n) => join(folder, "checks", String(n));
-    await refused(folder, /council ready: tests has not passed: .*checks\/1\/outcome\.md has no first line passed, failed, blocked\nrun the check/, () => ready(folder, runner, 3));
+    await refused(folder, /council ready: tests has no outcome: .*checks\/1\/outcome\.md has no first line passed, failed, blocked\nrun the check/, () => ready(folder, runner, 3));
     outcome(at(1), "passed");
-    await refused(folder, /lint has not passed: .*checks\/2\/outcome\.md has no first line/, () => ready(folder, runner, 3));
+    await refused(folder, /lint has no outcome: .*checks\/2\/outcome\.md has no first line/, () => ready(folder, runner, 3));
     for (const first of ["failed", "blocked"]) {
       outcome(at(2), first);
       await refused(folder, new RegExp(`lint has not passed: .* says ${first}\n.*post its result with council post`), () => ready(folder, runner, 3));
@@ -657,26 +658,59 @@ describe("checks that run once", () => {
     assert.equal(next(folder, members).action, "land");
   });
 
-  it("that failed, new or reused, move a producer's draft to another step without a second run", async () => {
-    const old = drafted();
-    apply(old);
-    outcome(join(old, "checks/1"), "failed");
-    const folder = drafted({ n: 2 }), [a, b] = seats("a", "b");
+  it("keep the name and the text they were answered for, whatever the project's guardrails say since, while the round lasts", async () => {
+    const another = { guardrails: [{ name: "suite", text: "Run `npm run suite`." }] }, folder = review(), draft = drafted({ n: 2 });
+    for (const [at, seat, step] of [[folder, `${REVIEW}-a`, 1], [draft, `${SPEC}-a`, 3]]) {
+      apply(at);
+      outcome(join(at, "checks/1"), "passed");
+      await post(at, seat, step);
+      assert.deepEqual(apply(at, another), { assigned: true, checks: [check(at, 1, true)] });
+    }
+    // A review's later steps.
+    await post(folder, `${REVIEW}-b`, 1);
+    assert.deepEqual(apply(folder, another), { assigned: false, checks: [check(folder, 1, true)] });
+  });
+
+  it("that failed move a producer's draft to another step without a second run", async () => {
+    const folder = drafted(), [a, b] = seats("a", "b");
     apply(folder);
+    outcome(join(folder, "checks/1"), "failed");
     await refused(folder, /says failed/, () => ready(folder, a, 3));
     await post(folder, a, 3, { message: "The tests fail." });
     await ready(folder, b, 3);
     assert.deepEqual(apply(folder), { assigned: false, checks: [] });
     for (const seat of [a, b]) await ready(folder, seat, 4);
     assert.deepEqual(next(folder), wake(folder, 5, "Revise", ["secretary"], 1));
-    assert.equal(existsSync(join(folder, "checks")), false);
+    assert.deepEqual(readdirSync(join(folder, "checks")), ["1"]);
+  });
+
+  it("refuse the runner's position in a review until each has an outcome, whichever it is, and no other member's", async () => {
+    for (const [i, says] of ["passed", "failed", "blocked"].entries()) {
+      const folder = review({ n: i + 1, commit: String(i).repeat(40) }), [a, b] = [`${REVIEW}-a`, `${REVIEW}-b`];
+      apply(folder, { guardrails: [TESTS, LINT] });
+      const lacks = (name, n) => refused(folder, new RegExp(`council post: ${name} has no outcome: .*checks/${n}/outcome\\.md has no first line passed, failed, blocked\nrun the check, write its outcome`), () => post(folder, a, 1));
+      await lacks("tests", 1);
+      outcome(join(folder, "checks/1"), says);
+      await lacks("lint", 2);
+      outcome(join(folder, "checks/2"), `It ${says}`);
+      await lacks("lint", 2);
+      assert.deepEqual(await post(folder, b, 1), { stdout: "step 1 answered: end your turn\n" });
+      outcome(join(folder, "checks/2"), "passed");
+      assert.deepEqual(await post(folder, a, 1), { stdout: "step 1 answered: end your turn\n" });
+    }
+  });
+
+  it("without an outcome refuse no message of a producer council's runner", async () => {
+    const folder = drafted();
+    apply(folder);
+    assert.deepEqual(await post(folder, `${SPEC}-a`, 3), { stdout: "step 3 answered: end your turn\n" });
   });
 
   it("that did not pass leave a review's members free to answer", async () => {
     const folder = review(), [a, b] = [`${REVIEW}-a`, `${REVIEW}-b`];
     apply(folder);
-    for (const seat of [a, b]) await post(folder, seat, 1);
     outcome(join(folder, "checks/1"), "failed");
+    for (const seat of [a, b]) await post(folder, seat, 1);
     apply(folder);
     put(join(pathsOf(folder).draft, "commit.md"), "Review the change\n");
     put(pathsOf(folder).map, "# Map\n");

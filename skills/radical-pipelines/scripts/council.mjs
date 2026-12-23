@@ -36,8 +36,8 @@
 //       unanswered            by seat, how many turns in a row it ended without answering this step; a seat with none is absent
 //       checks                the folders of the check records its runner answers for, new or reused, absolute paths
 //   answers/<step>/<seat>   council post, council ready. A first line `post`, `open` (a secretary's post with --open), or
-//                         `ready`, then the message. After a secretary's `post` or `open` the line holds a space and the
-//                         digest (§ digestOf) of the draft it posted: `draft` below.
+//                         `ready`, then the message. A secretary's `post` or `open` is followed, after a space, by the
+//                         digest (§ digestOf) of the copy it made in `drafts/`.
 //   thread.md             applyStep. Every answer of the finished steps, in order, written whole from answers/ each time.
 //   members/<id>/         the member: its position, its evidence, its scratch. Never read here.
 //   draft/                the secretary's working draft: `commit.md`, `files/`, `messages/`.
@@ -107,10 +107,10 @@
 //                             council the first Respond on a draft posted without --open that holds files, when
 //                             `guardrails` holds any
 //       checks                a list of { guardrail, folder, stands }: the records of this step, or in any step of a review
-//                             those of its Position. `stands`: its outcome is passed or failed, so nobody runs it again
-//     A record is reused when a check of the same text on the same files passed or failed, in any round of the council;
-//     otherwise the runner gets a new one, or this round's own that still has no outcome. Checks are assigned while the
-//     runner is among `seats`, and stay as they are after it answered.
+//                             those of its Position. `stands`: its outcome is passed, so nobody runs it again
+//     A record is reused when a check of the same guardrail, by the same text, on the same files passed, in any round of the
+//     council; otherwise the runner gets a new one, or this round's own that still has no outcome. Checks are assigned while
+//     the runner is among `seats`; once it answered, the step keeps them, and with them the name and the text each holds.
 //       guardrails            the profile's guardrails marked `once`, each { name, text }, `text` expanded for the runner
 //       sameFiles(a, b)       for a review: whether two commits hold the same files but for the council's own threads; false
 //                             when the clone lacks one. A producer council compares commit ids and drafts, and never calls it
@@ -343,8 +343,8 @@ function checkOf(record) {
 }
 const OUTCOMES = ["passed", "failed", "blocked"];
 const outcomeOf = (record) => { const line = textOf(join(record, "outcome.md"))?.split("\n", 1)[0].trim(); return OUTCOMES.includes(line) ? line : null; };
-// A record whose run judged the files: nobody runs its check on them again.
-const stands = (record) => ["passed", "failed"].includes(outcomeOf(record));
+// A record whose check nobody runs again on the same files. A check that failed may have failed for what is not in them.
+const stands = (record) => outcomeOf(record) === "passed";
 
 // The number of the draft step `n` gives the runner to check, 0 for a review, whose Position checks the round's commit;
 // null when the step gives it no check. A producer council's checks run in the first Respond step on a draft posted to be
@@ -357,11 +357,11 @@ function checkedDraft(folder, round, n) {
   return filesIn(join(postedDraft(folder, draft), "files")).length ? draft : null;
 }
 
-// The record that answers for the guardrail in a step that checks `draft` (§ checkedDraft): of those of the same text on
-// the same files, one that stands in any round, else one of this round still without an outcome, else a new one.
+// The record that answers for the guardrail in a step that checks `draft` (§ checkedDraft): of those of the same guardrail
+// and text on the same files, one that stands in any round, else one of this round still without an outcome, else a new one.
 function recordFor(folder, round, draft, { name, text }, sameFiles) {
   const files = draft ? digestOf(join(postedDraft(folder, draft), "files")) : undefined;
-  const same = (check) => check.text === text && check.files === files && (check.commit === round.commit || (!draft && sameFiles(check.commit, round.commit)));
+  const same = (check) => check.guardrail === name && check.text === text && check.files === files && (check.commit === round.commit || (!draft && sameFiles(check.commit, round.commit)));
   const records = [folder, ...earlierRounds(folder).reverse()].flatMap((at) => numbersIn(checksIn(at)).reverse().map((n) => ({ at, record: join(checksIn(at), String(n)) })))
     .filter(({ record }) => same(checkOf(record)));
   const kept = records.find(({ record }) => stands(record)) ?? records.find(({ at, record }) => at === folder && !outcomeOf(record));
@@ -447,6 +447,13 @@ function messageOf(args, command) {
   return /\S/.test(message.toString("utf8")) ? message : wrong(command, `the message ${given === "-" ? "on standard input" : `in ${given}`} is empty`,
     "write it on standard input, or in the file --body names, and run the command again");
 }
+// Refuses the runner's answer while a check of its step has none of the outcomes `accepted`, saying what to do.
+function requireChecks({ round, step, seat }, command, accepted, instead) {
+  const record = seat === roleNameOf(round.role, runnerOf(round.members)) && step.checks.find((each) => !accepted.includes(outcomeOf(each)));
+  if (!record) return;
+  const outcome = outcomeOf(record), path = join(record, "outcome.md");
+  wrong(command, `${checkOf(record).guardrail} ${outcome ? `has not passed: ${path} says ${outcome}` : `has no outcome: ${path} has no first line ${OUTCOMES.join(", ")}`}`, instead);
+}
 // Freezes the secretary's draft and map as the round's next posted draft, once `accept` lets the copy through, and returns
 // the copy's digest. A copy already at its path is of a post interrupted before its answer, which nobody has read.
 async function freeze({ folder, round, n, seat }, command, accept) {
@@ -466,6 +473,8 @@ async function freeze({ folder, round, n, seat }, command, accept) {
 async function cmdPost(args, publishable) {
   const command = "council post", turn = turnOf(args, command);
   if (args.open && !drafts(turn.step)) wrong(command, "--open is the secretary's, for a draft that holds an open block", "run the command again without --open");
+  // A review's checks are assigned in its Position alone, whatever their outcome the members' to judge.
+  if (turn.step.kind === "Position") requireChecks(turn, command, OUTCOMES, "run the check, write its outcome there, and run the command again");
   const message = messageOf(args, command);
   if (!drafts(turn.step)) return record(turn, command, "post", message);
   const digest = await freeze(turn, command, async (round, draft) => {
@@ -477,11 +486,9 @@ async function cmdPost(args, publishable) {
 }
 
 function cmdReady(args) {
-  const command = "council ready", turn = turnOf(args, command), { round, step, seat } = turn;
+  const command = "council ready", turn = turnOf(args, command), { step } = turn;
   if (step.kind !== "Respond") wrong(command, `${step.kind} is answered with a message`, `run node rp.mjs ${COUNCIL_COMMANDS["council post"].usage}`);
-  const unpassed = seat === roleNameOf(round.role, runnerOf(round.members)) && step.checks.find((each) => outcomeOf(each) !== "passed");
-  if (unpassed) wrong(command, `${checkOf(unpassed).guardrail} has not passed: ${join(unpassed, "outcome.md")} ${outcomeOf(unpassed) ? `says ${outcomeOf(unpassed)}` : `has no first line ${OUTCOMES.join(", ")}`}`,
-    "run the check when it has no outcome; when it failed, post its result with council post; when it is blocked, report it as a blocker");
+  requireChecks(turn, command, ["passed"], "run the check when it has no outcome; when it failed, post its result with council post; when it is blocked, report it as a blocker");
   record(turn, command, "ready");
 }
 

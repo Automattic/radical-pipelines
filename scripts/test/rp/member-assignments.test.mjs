@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 
 import {
   INTENT, P, PIPELINE, SPEC, TO_OWNER, TO_SPEC,
-  abs, apply, commitAll, conventions, frontier, git, landRole, later, pipeline, root, run, thread, turnRecord, useRepo, wakeOf, worktreeAt, write, writeFile,
+  abs, apply, commitAll, configure, conventions, frontier, git, landRole, later, pipeline, root, run, thread, turnRecord, useRepo, wakeOf, worktreeAt, write, writeFile,
 } from "./fixture.mjs";
 import { answer, assignmentOf, councilFolder, draftIn, hold, member, postDraft, put, say, woken } from "./seats.mjs";
 import { digestOf } from "../../../skills/radical-pipelines/scripts/council.mjs";
@@ -120,8 +120,8 @@ describe("a guardrail that runs once, in a review", () => {
     lacks(assignmentOf(lines, "reviewer-b"), `suite — ${record}`);
   });
 
-  for (const says of ["passed", "failed"])
-    it(`that ${says} is not run again while the files stay the same, a new round included, and is once they change`, () => {
+  for (const [says, again] of [["passed", false], ["failed", true], ["blocked", true]])
+    it(`that ${says} is ${again ? "" : "not "}run again in a new round on the same files, and is once they change`, () => {
       reviewing(once(["reviewer"]));
       const record = join(councilFolder("reviewer"), "checks/1");
       let lines = apply();
@@ -135,10 +135,12 @@ describe("a guardrail that runs once, in a review", () => {
       commitAll("an answer");
       landRole("implementer");
       lines = apply();
-      assert.deepEqual(checksOf(councilFolder("reviewer", 2)), [record]);
-      assert.equal(existsSync(join(councilFolder("reviewer", 2), "checks")), false);
-      has(assignmentOf(lines, "reviewer-a"), `suite — ${record}`);
-      has(assignmentOf(lines, "reviewer-b"), `suite — run by a: ${record}`);
+      const second = again ? join(councilFolder("reviewer", 2), "checks/1") : record;
+      assert.deepEqual(checksOf(councilFolder("reviewer", 2)), [second]);
+      assert.equal(existsSync(join(councilFolder("reviewer", 2), "checks")), again);
+      has(assignmentOf(lines, "reviewer-a"), `suite — ${second}`);
+      has(assignmentOf(lines, "reviewer-b"), `suite — run by a: ${second}`);
+      if (again) outcome(second, "passed");
       hold("reviewer", { ...COMMIT, "messages/1.md": `reply ${REVIEW_THREAD.slice("threads/".length, -".md".length)}\nFinding 1 stands.\n` });
       apply();
       writeFile("src/new.js", "export const n = 2;\n");
@@ -160,19 +162,14 @@ describe("a guardrail that runs once, in a review", () => {
       assert.deepEqual(frontier(), ["complete"]);
     });
 
-  it("that could not run is assigned again in the next round", () => {
+  it("holds back the first member's position until it has an outcome, and so the approval", () => {
     reviewing(once(["reviewer"]));
-    const lines = apply(), record = join(councilFolder("reviewer"), "checks/1");
-    outcome(record, "blocked");
-    take(lines, position);
-    hold("reviewer", FINDING);
-    apply();
-    const reply = say("It stands.\n", "thread", "reply", abs(PIPELINE), "--role", "implementer", "--thread", abs(P(REVIEW_THREAD)), "--body", "-");
-    assert.equal(reply.status, 0, reply.stderr);
-    commitAll("an answer");
-    landRole("implementer");
-    apply();
-    assert.deepEqual(checksOf(councilFolder("reviewer", 2)), [join(councilFolder("reviewer", 2), "checks/1")]);
+    const lines = apply(), out = answer(lines, "reviewer-a", "I would merge it.\n");
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /suite has no outcome/);
+    assert.equal(answer(lines, "reviewer-b", "I would merge it.\n").status, 0);
+    landRole("reviewer-b");
+    assert.deepEqual(woken(apply()), ["reviewer-a"]);
   });
 
   it("is run by the one member as any other, with no record", () => {
@@ -236,7 +233,7 @@ describe("a guardrail that runs once, in a producer council", () => {
     assert.deepEqual(checksOf(folder()), [join(folder(), "checks/2")]);
   });
 
-  it("that failed on the same files, in a round that ended without landing, is not run again and still keeps the draft from being confirmed", () => {
+  it("that failed on the same files, in a round that ended without landing, is run again, and confirms the draft once it passes", () => {
     toRespond();
     const record = join(folder(), "checks/1");
     outcome(record, "failed");
@@ -245,11 +242,27 @@ describe("a guardrail that runs once, in a producer council", () => {
     take(apply(), position);
     take(apply(), null, specDraft());
     // The second round's first draft holds the first's files, on the same commit.
-    const again = apply();
-    assert.deepEqual(checksOf(councilFolder("spec-producer", 2)), [record]);
-    has(assignmentOf(again, "spec-producer-a"), `suite — ${record}`);
+    const again = apply(), second = join(councilFolder("spec-producer", 2), "checks/1");
+    assert.deepEqual(checksOf(councilFolder("spec-producer", 2)), [second]);
+    has(assignmentOf(again, "spec-producer-a"), `suite — ${second}`);
     assert.equal(answer(again, "spec-producer-a", "ready").status, 1);
-    assert.equal(answer(again, "spec-producer-a", "It fails.\n").status, 0);
+    outcome(second, "passed");
+    take(again, ready);
+    assert.ok(apply().includes("land spec-producer"));
+  });
+
+  it("that its first member answered for keeps its record when the guardrail's text changes, and a new round runs the new text", () => {
+    const lines = toRespond(), record = join(folder(), "checks/1");
+    outcome(record, "passed");
+    assert.equal(answer(lines, "spec-producer-a", "ready").status, 0);
+    landRole("spec-producer-a");
+    configure({ councils: COUNCILS, ...once(["spec-producer"], "Run `another`.") });
+    commitAll("another text");
+    const rest = apply();
+    assert.deepEqual([woken(rest), checksOf(folder())], [["spec-producer-b"], [record]]);
+    has(assignmentOf(rest, "spec-producer-b"), `suite — run by a: ${record}`);
+    take(rest, ready);
+    assert.ok(apply().includes("land spec-producer"));
   });
 
   it("has nothing to run on a draft that holds no file, which can be confirmed", () => {
