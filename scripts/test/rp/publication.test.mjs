@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
   DESIGN, P, PIPELINE, SPEC, abs, apply, certification, check, commitAll, configure, frontier, git, landRole, pipeline, plan, read, root, run, thread, turnRecord, useRepo, write, writeFile,
 } from "./fixture.mjs";
-import { answer, commandOf, converse, councilFolder, draftIn, gitIn, hold, member, postDraft, woken } from "./seats.mjs";
+import { answer, commandOf, converse, councilFolder, draftIn, gitIn, hold, member, postDraft, say, woken } from "./seats.mjs";
 
 const TWO = [member("a"), member("b")], COUNCILS = { "spec-producer": TWO, "design-doc-producer": TWO, reviewer: TWO };
 const COMMIT = { "commit.md": "The council's result\n" }, SPEC_FILE = `files/${SPEC}`;
@@ -45,8 +45,16 @@ describe("what a council publishes", () => {
     thread({ opener: "design-doc-producer", recipient: "spec-producer", about: "spec" });
     configure({ councils: COUNCILS });
     commitAll("evidence and a finding");
-    converse({ ...COMMIT, [SPEC_FILE]: "# Spec\n", "files/1-spec/spec/kept.txt": "kept\n", "files/1-spec/spec/bytes": Buffer.from([0, 255, 13, 10]), "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nDone.\n" });
-    chmodSync(join(councilFolder("spec-producer"), "drafts/1/files/1-spec/spec/kept.txt"), 0o755);
+    // A file of evidence that can be executed, which the secretary's draft holds as a link.
+    const script = join(root, "../kept.txt");
+    writeFileSync(script, "kept\n");
+    chmodSync(script, 0o755);
+    const lines = toMerge("spec-producer"), { folder, role, step } = commandOf(lines, "spec-producer-secretary");
+    draftIn(folder, { ...COMMIT, [SPEC_FILE]: "# Spec\n", "files/1-spec/spec/bytes": Buffer.from([0, 255, 13, 10]), "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nDone.\n" });
+    symlinkSync(script, join(folder, "draft/files/1-spec/spec/kept.txt"));
+    assert.equal(say("The draft.\n", "council", "post", folder, "--role", role, "--step", String(step), "--body", "-").status, 0);
+    landRole(role);
+    converse({});
     landRole("spec-producer");
     assert.deepEqual(filesOf("1-spec"), ["1-spec/spec.md", "1-spec/spec/bytes", "1-spec/spec/kept.txt"]);
     assert.deepEqual([...readFileSync(abs(P("1-spec/spec/bytes")))], [0, 255, 13, 10]);
@@ -150,6 +158,45 @@ describe("landing a confirmed draft", () => {
       hold("spec-producer", REPLIED);
       assert.equal(onTip(SPEC), "# Spec\n");
     });
+
+  // The posted copy after its members confirmed it: a file changed, one more, its files moved out, and the copy gone.
+  const DRAFT = () => join(councilFolder("reviewer"), "drafts/1");
+  const spoils = {
+    "a message changed": () => writeFileSync(join(DRAFT(), "messages/1.md"), "open implementation\nFinding 1, softer.\n"),
+    "a message more, which approves": () => writeFileSync(join(DRAFT(), "messages/2.md"), "close new approved\n"),
+    "another commit message": () => writeFileSync(join(DRAFT(), "commit.md"), "Another\n"),
+    "its messages moved out": () => renameSync(join(DRAFT(), "messages"), join(root, "../messages")),
+    "the copy gone": () => rmSync(DRAFT(), { recursive: true }),
+    "the copy emptied": () => { rmSync(DRAFT(), { recursive: true }); mkdirSync(DRAFT()); },
+  };
+  for (const [what, spoil] of Object.entries(spoils))
+    it(`publishes nothing once the posted draft is no longer what its members confirmed: ${what}; and lands it once it is put back`, () => {
+      review();
+      converse({ ...COMMIT, "messages/1.md": "open implementation\nFinding 1.\n" });
+      cpSync(DRAFT(), join(root, "../kept"), { recursive: true });
+      spoil();
+      const before = refs(), round = record().round, out = run("land", abs(PIPELINE), "--role", "reviewer");
+      assert.deepEqual([out.status, out.stdout], [1, ""]);
+      assert.match(out.stderr, /reviewer\/1\/drafts\/1 is gone or no longer what the members confirmed/);
+      assert.deepEqual([refs(), record().round], [before, round]);
+      rmSync(DRAFT(), { recursive: true, force: true });
+      cpSync(join(root, "../kept"), DRAFT(), { recursive: true });
+      landRole("reviewer");
+      assert.deepEqual(frontier(), ["respond implementation"]);
+    });
+
+  it("publishes no response that changes nothing in place of a draft that is gone, and holds the round again without its folder", () => {
+    pipeline(1, { councils: COUNCILS });
+    write("0-intent/constraint-1.md", "---\ntarget: spec\n---\nNew.\n");
+    commitAll("a constraint");
+    converse(SPEC_DRAFT);
+    rmSync(join(councilFolder("spec-producer"), "drafts/1"), { recursive: true });
+    assert.equal(run("land", abs(PIPELINE), "--role", "spec-producer").status, 1);
+    assert.deepEqual(frontier(), ["respond spec"]);
+    rmSync(councilFolder("spec-producer"), { recursive: true });
+    hold("spec-producer", SPEC_DRAFT);
+    assert.deepEqual([onTip(SPEC), frontier()], ["# Spec\n", ["produce design-doc"]]);
+  });
 
   it("lands over any other commit made since, each input certified as the round read it", () => {
     answering();

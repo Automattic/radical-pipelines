@@ -9,6 +9,7 @@ import {
   abs, apply, commitAll, conventions, frontier, git, landRole, later, pipeline, root, run, thread, turnRecord, useRepo, wakeOf, worktreeAt, write, writeFile,
 } from "./fixture.mjs";
 import { answer, assignmentOf, councilFolder, draftIn, hold, member, postDraft, put, say, woken } from "./seats.mjs";
+import { digestOf } from "../../../skills/radical-pipelines/scripts/council.mjs";
 
 const TWO = [member("a", { brief: "Look at {member} first." }), member("b")], COUNCILS = { "spec-producer": TWO, "design-doc-producer": TWO, reviewer: TWO };
 const COMMIT = { "commit.md": "The council's result\n" };
@@ -198,7 +199,7 @@ describe("a guardrail that runs once, in a producer council", () => {
 
   it("waits for a draft that can be confirmed, is then the first member's, and refuses its ready until the record says passed", () => {
     const lines = toRespond(), record = join(folder(), "checks/1");
-    assert.deepEqual(JSON.parse(readFileSync(join(record, "check.json"), "utf8")), { guardrail: "suite", text: `Run \`suite ${worktreeAt("demo-spec-a")}\`.`, commit: head(), draft: 1 });
+    assert.deepEqual(JSON.parse(readFileSync(join(record, "check.json"), "utf8")), { guardrail: "suite", text: `Run \`suite ${worktreeAt("demo-spec-a")}\`.`, commit: head(), files: digestOf(join(folder(), "drafts/1/files")) });
     has(assignmentOf(lines, "spec-producer-a"), `suite — ${record}`);
     has(assignmentOf(lines, "spec-producer-b"), `suite — run by a: ${record}`);
     for (const says of [null, "blocked", "failed"]) {

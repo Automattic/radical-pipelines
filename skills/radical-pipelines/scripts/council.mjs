@@ -36,17 +36,18 @@
 //       unanswered            by seat, how many turns in a row it ended without answering this step; a seat with none is absent
 //       checks                the folders of the check records its runner answers for, new or reused, absolute paths
 //   answers/<step>/<seat>   council post, council ready. A first line `post`, `open` (a secretary's post with --open), or
-//                         `ready`, then the message.
+//                         `ready`, then the message. After a secretary's `post` or `open` the line holds a space and the
+//                         digest (§ digestOf) of the draft it posted: `draft` below.
 //   thread.md             applyStep. Every answer of the finished steps, in order, written whole from answers/ each time.
 //   members/<id>/         the member: its position, its evidence, its scratch. Never read here.
 //   draft/                the secretary's working draft: `commit.md`, `files/`, `messages/`.
 //   map.md                the secretary's merge map.
 //   drafts/<n>/           council post, from the secretary: `draft/`'s contents and `map.md` as the post found them, links
 //                         followed. `<n>` counts the secretary's posts of the round, from 1. The members read this copy
-//                         and rp.mjs publishes it.
+//                         and rp.mjs publishes it, while it gives the digest its post recorded.
 //   checks/<n>/           the record of one run of a guardrail that runs once. `<n>` counts the round's records, from 1.
 //     check.json            applyStep. A JSON object: `guardrail`, its name; `text`, as the runner is given it; `commit`, the
-//                         round's; and in a producer council `draft`, the number of the draft whose `files/` it runs on.
+//                         round's; and in a producer council `files`, the digest of the draft's `files/` it runs on.
 //     outcome.md            the runner, last, after the output it saves beside it. Its first line, `passed`, `failed`, or
 //                         `blocked`, is the record's outcome; the record has none until that line is there.
 //
@@ -71,7 +72,8 @@
 //                                                       plan from the frontier
 //       { action: "wake", step, kind, seats, draft }    wake `seats`, those that have not answered step `step`, of kind `kind`;
 //                                                       `draft` is the folder of the last posted draft, null before the first
-//       { action: "land", draft }                       every member confirmed the draft at `draft`: publish that folder
+//       { action: "land", draft, digest }               every member confirmed the draft at `draft`, which gave `digest` when
+//                                                       it was posted: publish that folder while it gives it
 //       { action: "stalled", reason }                   `<seat> ended three turns without answering` or `eight drafts without
 //                                                       agreement`: wake nobody
 //     `rp land --role <council's role>` publishes only on `land`.
@@ -88,6 +90,10 @@
 //     The role name of the council's member `id`, or of its secretary for the id SECRETARY, which no member may have.
 //   runnerOf(members)
 //     The id of the runner.
+//   digestOf(folder)
+//     The digest of the files under a folder: each one's path, mode as Git keeps it (§ modeOf), and bytes.
+//   modeOf(path)
+//     The mode Git keeps of the file at `path`: `100755` when it can be executed, else `100644`.
 //
 // APPLYING: these write. Each but openRound, run again, changes nothing the first run did not.
 //
@@ -130,6 +136,7 @@
 //   RpError is the one class thrown on purpose, for what cannot be read, is malformed, or is refused, and nothing is written
 //   then. rp.mjs imports it as its own, so one `catch` serves both files.
 
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
@@ -175,14 +182,24 @@ function numbersIn(folder) {
   return names.filter((name) => /^[1-9]\d*$/.test(name)).map(Number).sort((a, b) => a - b);
 }
 const nextIn = (folder) => join(folder, String((numbersIn(folder).at(-1) ?? 0) + 1));
-// The files under a folder, each as [path inside it, bytes], in one order; none when the folder is missing.
+// The files under a folder, by their paths inside it, in one order; none when the folder is missing.
 function filesIn(folder, inner = "") {
   if (!existsSync(join(folder, inner))) return [];
   return readdirSync(join(folder, inner)).sort().flatMap((name) => {
     const rel = join(inner, name);
-    return statSync(join(folder, rel)).isDirectory() ? filesIn(folder, rel) : [[rel, readFileSync(join(folder, rel))]];
+    return statSync(join(folder, rel)).isDirectory() ? filesIn(folder, rel) : [rel];
   });
 }
+export const modeOf = (path) => statSync(path).mode & 0o111 ? "100755" : "100644";
+export function digestOf(folder) {
+  const digest = createHash("sha256");
+  for (const rel of filesIn(folder)) {
+    const path = join(folder, rel), bytes = readFileSync(path);
+    digest.update(`${rel}\0${modeOf(path)}\0${bytes.length}\0`).update(bytes);
+  }
+  return digest.digest("hex");
+}
+const isDigest = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 // Copies a file or a folder, following its links, so nothing outside the copy can change it.
 function copyWhole(from, to, open = []) {
   const stat = statSync(from), real = realpathSync(from);
@@ -260,14 +277,14 @@ export function readRound(folder) {
 }
 const writeRound = (folder, round) => writeWhole(roundPath(folder), (scratch) => writeFileSync(scratch, jsonText(round)));
 
-// A seat's answer to step `n`, or null: how it answered, and its message.
+// A seat's answer to step `n`, or null: how it answered, the digest of the draft it posted, and its message.
 const answerPath = (folder, n, seat) => join(folder, "answers", String(n), seat);
 function answerOf(folder, n, seat) {
   const path = answerPath(folder, n, seat), text = textOf(path);
   if (text === null) return null;
-  const [kind] = text.split("\n", 1);
+  const [first] = text.split("\n", 1), [kind, digest] = first.split(" ");
   if (!["post", "open", "ready"].includes(kind)) fail(`${path}: its first line must be post, open, or ready`);
-  return { kind, message: text.slice(kind.length + 1) };
+  return { kind, digest, message: text.slice(first.length + 1) };
 }
 // Each step's answers, in the order of its seats, a missing one null.
 const answersOf = (folder, round) => round.steps.map((step, i) => step.seats.map((seat) => answerOf(folder, i + 1, seat)));
@@ -303,7 +320,7 @@ function stepAfter(folder, round) {
   if (drafts(last)) return wake(n + 1, "Respond");
   // The Respond steps on the last draft: when the first is all `ready`, nobody has posted about it.
   const drafted = steps.findLastIndex(drafts), responds = n - 1 - drafted, ready = answers[n - 1].every((answer) => answer.kind === "ready");
-  if (ready && responds === 1 && answers[drafted][0].kind !== "open") return { action: "land", draft };
+  if (ready && responds === 1 && answers[drafted][0].kind !== "open") return { action: "land", draft, digest: answers[drafted][0].digest };
   if (!ready && responds < MAX_RESPONDS) return wake(n + 1, "Respond");
   if (posted >= MAX_DRAFTS) return { action: "stalled", reason: "eight drafts without agreement" };
   return wake(n + 1, responds > 1 && responds < MAX_RESPONDS ? "Revise" : "Settle");
@@ -318,10 +335,10 @@ export function nextStep(folder, members) {
 // The check a record is of, and its outcome, or null when it has none.
 function checkOf(record) {
   const path = join(record, "check.json"), malformed = (reason) => fail(`${path}: ${reason}`);
-  const check = holding(jsonOf(textOf(path) ?? fail(`cannot read ${path}: missing`), malformed), "check", ["guardrail", "text", "commit"], malformed, ["draft"]);
+  const check = holding(jsonOf(textOf(path) ?? fail(`cannot read ${path}: missing`), malformed), "check", ["guardrail", "text", "commit"], malformed, ["files"]);
   for (const key of ["guardrail", "text"]) if (typeof check[key] !== "string") malformed(`${key}: must be a string`);
   if (!isHash(check.commit)) malformed("commit: must be a full commit hash");
-  if ("draft" in check && !(Number.isInteger(check.draft) && check.draft > 0)) malformed("draft: must be the number of a draft");
+  if ("files" in check && !isDigest(check.files)) malformed("files: must be the digest of a draft's files");
   return check;
 }
 const OUTCOMES = ["passed", "failed", "blocked"];
@@ -343,18 +360,16 @@ function checkedDraft(folder, round, n) {
 // The record that answers for the guardrail in a step that checks `draft` (§ checkedDraft): of those of the same text on
 // the same files, one that stands in any round, else one of this round still without an outcome, else a new one.
 function recordFor(folder, round, draft, { name, text }, sameFiles) {
-  const files = draft && filesIn(join(postedDraft(folder, draft), "files"));
-  const same = (at, check) => check.text === text && (draft
-    ? check.commit === round.commit && isDeepStrictEqual(filesIn(join(postedDraft(at, check.draft), "files")), files)
-    : check.commit === round.commit || sameFiles(check.commit, round.commit));
+  const files = draft ? digestOf(join(postedDraft(folder, draft), "files")) : undefined;
+  const same = (check) => check.text === text && check.files === files && (check.commit === round.commit || (!draft && sameFiles(check.commit, round.commit)));
   const records = [folder, ...earlierRounds(folder).reverse()].flatMap((at) => numbersIn(checksIn(at)).reverse().map((n) => ({ at, record: join(checksIn(at), String(n)) })))
-    .filter(({ at, record }) => same(at, checkOf(record)));
+    .filter(({ record }) => same(checkOf(record)));
   const kept = records.find(({ record }) => stands(record)) ?? records.find(({ at, record }) => at === folder && !outcomeOf(record));
   if (kept) return kept.record;
   const record = nextIn(checksIn(folder));
   writeWhole(record, (scratch) => {
     mkdirSync(scratch);
-    writeFileSync(join(scratch, "check.json"), jsonText({ guardrail: name, text, commit: round.commit, ...(draft ? { draft } : {}) }));
+    writeFileSync(join(scratch, "check.json"), jsonText({ guardrail: name, text, commit: round.commit, files }));
   });
   return record;
 }
@@ -417,9 +432,9 @@ function turnOf(args, command) {
   return { folder, round, n, step, seat };
 }
 // Records a seat's answer, its last write: only one is ever recorded.
-function record({ folder, n, seat }, command, kind, message = "") {
+function record({ folder, n, seat }, command, first, message = "") {
   const path = answerPath(folder, n, seat);
-  writeWhole(path, (scratch) => writeFileSync(scratch, Buffer.concat([Buffer.from(`${kind}\n`), Buffer.from(message)])), (scratch) => {
+  writeWhole(path, (scratch) => writeFileSync(scratch, Buffer.concat([Buffer.from(`${first}\n`), Buffer.from(message)])), (scratch) => {
     try { linkSync(scratch, path); } catch (error) { if (error.code === "EEXIST") answered(command, n); throw error; }
   });
   process.stdout.write(`step ${n} answered: end your turn\n`);
@@ -432,8 +447,8 @@ function messageOf(args, command) {
   return /\S/.test(message.toString("utf8")) ? message : wrong(command, `the message ${given === "-" ? "on standard input" : `in ${given}`} is empty`,
     "write it on standard input, or in the file --body names, and run the command again");
 }
-// Freezes the secretary's draft and map as the round's next posted draft, once `accept` lets the copy through. A copy
-// already at its path is of a post interrupted before its answer, which nobody has read.
+// Freezes the secretary's draft and map as the round's next posted draft, once `accept` lets the copy through, and returns
+// the copy's digest. A copy already at its path is of a post interrupted before its answer, which nobody has read.
 async function freeze({ folder, round, n, seat }, command, accept) {
   const { draft, map } = pathsOf(folder), posted = postedDraft(folder, round.steps.filter(drafts).length), scratch = scratchOf(posted);
   for (const [what, path] of [["draft", draft], ["map", map]]) if (!existsSync(path)) wrong(command, `no ${what} at ${path}`, "write it there, and run the command again");
@@ -442,7 +457,9 @@ async function freeze({ folder, round, n, seat }, command, accept) {
     copying(() => { mkdirSync(dirname(posted), { recursive: true }); copyWhole(draft, scratch); copyWhole(map, join(scratch, "map.md")); });
     await accept(round, scratch);
     if (answerOf(folder, n, seat)) answered(command, n);
+    const digest = digestOf(scratch);
     copying(() => { rmSync(posted, { recursive: true, force: true }); renameSync(scratch, posted); });
+    return digest;
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 }
 
@@ -450,12 +467,13 @@ async function cmdPost(args, publishable) {
   const command = "council post", turn = turnOf(args, command);
   if (args.open && !drafts(turn.step)) wrong(command, "--open is the secretary's, for a draft that holds an open block", "run the command again without --open");
   const message = messageOf(args, command);
-  if (drafts(turn.step)) await freeze(turn, command, async (round, draft) => {
+  if (!drafts(turn.step)) return record(turn, command, "post", message);
+  const digest = await freeze(turn, command, async (round, draft) => {
     if (args.open) return;
     try { await publishable(round, draft); }
     catch (error) { if (error instanceof RpError) wrong(command, `the draft cannot be published: ${error.message}`, `correct it in ${pathsOf(turn.folder).draft}, and run the command again`); throw error; }
   });
-  record(turn, command, args.open ? "open" : "post", message);
+  record(turn, command, `${args.open ? "open" : "post"} ${digest}`, message);
 }
 
 function cmdReady(args) {

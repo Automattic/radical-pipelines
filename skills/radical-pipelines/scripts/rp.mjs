@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
 
 // The conversation of a council of several members, in its council folder (council.mjs).
-import { COUNCIL_COMMANDS, RpError, SECRETARY, applyStep, continueRound, earlierRounds, endTurn, firstStep, newRoundFolder, nextStep, openRound, pathsOf, readRound, roleNameOf, runnerOf } from "./council.mjs";
+import { COUNCIL_COMMANDS, RpError, SECRETARY, applyStep, continueRound, digestOf, earlierRounds, endTurn, firstStep, modeOf, newRoundFolder, nextStep, openRound, pathsOf, readRound, roleNameOf, runnerOf } from "./council.mjs";
 
 // RpError is what cannot be read, or a command used wrongly: it stops the command.
 const fail = (message) => { throw new RpError(message); };
@@ -2134,7 +2134,8 @@ async function finishLanding(ctx, landed, { reviewers = null, round = false } = 
 // --- publication ----------------------------------------------------------------------
 
 // Lands the open round of a council of several: publishes the draft its members confirmed as the council's role, or, when
-// something the draft writes has changed on the pipeline branch since the round opened, prints it and ends the round.
+// something the draft writes has changed on the pipeline branch since the round opened, prints it and ends the round. A
+// draft that is no longer the one posted stops it.
 async function landRound(ctx, role) {
   const { root, folder, pipelineBranch, tip, record, state: { config } } = ctx, open = record.round;
   const next = open?.role === role.name ? nextStep(open.folder, idsOf(config, role.profile)) : null;
@@ -2144,6 +2145,8 @@ async function landRound(ctx, role) {
   const finish = (landed, changed) => finishLanding(ctx, landed, { round: true, ...(bringsReview(changed) ? { reviewers: members } : {}) });
   if (open.landing && commitOf(root, open.landing) && isAncestor(root, open.landing, tip)) return finish(open.landing, changedFiles(root, folder, open.tip, open.landing));
 
+  if (digestOf(next.draft) !== next.digest)
+    fail(`land: ${next.draft} is gone or no longer what the members confirmed: put back what ${roleNameOf(role.name, SECRETARY)} posted there, or remove ${open.folder}, and run rp next: without that folder the council holds the round again`);
   const artifact = artifactOf(role), draft = draftOf(role, next.draft, entry);
   const changedSinceOpen = (paths) => paths.filter((path) => gitBytes(root, ["diff", "--name-only", open.tip, tip, "--", `:(top,literal)${folder}/${path}`]).length);
   let bring = null, superseded = changedSinceOpen([...(artifact ? [artifact.path, supportingOf(artifact)] : []), ...draft.threads]);
@@ -2177,11 +2180,11 @@ function draftOf(role, draft, entry) {
     const path = join(draft, rel), stat = lstatOf(path);
     return !stat ? [] : stat.isDirectory() ? readdirSync(path).sort().flatMap((name) => inside(join(rel, name))) : [posix(rel)];
   };
-  const read = (rel) => readFileSync(join(draft, rel)), modeOf = (rel) => statSync(join(draft, rel)).mode & 0o111 ? "100755" : "100644";
+  const read = (rel) => readFileSync(join(draft, rel));
   const other = inside("").find((rel) => !/^(?:commit\.md$|map\.md$|files\/|messages\/)/.test(rel));
   if (other) fail(`${other}: a draft holds commit.md, files/, and messages/ alone`);
 
-  const artifact = artifactOf(role), files = inside("files").map((rel) => [rel.slice("files/".length), read(rel), modeOf(rel)]);
+  const artifact = artifactOf(role), files = inside("files").map((rel) => [rel.slice("files/".length), read(rel), modeOf(join(draft, rel))]);
   const stranger = files.find(([rel]) => rel !== artifact?.path && !(artifact && rel.startsWith(`${supportingOf(artifact)}/`)));
   if (stranger) fail(`files/${stranger[0]}: ${artifact ? `files/ holds ${artifact.path} and files in ${supportingOf(artifact)}/ alone` : "a review is published in messages alone"}`);
   if (files.some(([rel]) => rel.split("/").some((part) => /^\.git$/i.test(part)))) fail("files/ holds a Git repository");
@@ -2256,7 +2259,7 @@ function publishedThreads(pipeline, paths, commit) {
     claim(command, at) { if (held().some((path) => path === at || path.startsWith(`${at}/`) || at.startsWith(`${path}/`))) wrong(command, `${at} exists`, "remove it"); },
     write(command, rel, contents, exclusive, evidence) {
       written.set(rel, { bytes: contents, mode: "100644" });
-      for (const { target, files } of evidence.items) for (const [source, inner] of files) written.set(inner ? `${target}/${inner}` : target, { bytes: readFileSync(source), mode: statSync(source).mode & 0o111 ? "100755" : "100644" });
+      for (const { target, files } of evidence.items) for (const [source, inner] of files) written.set(inner ? `${target}/${inner}` : target, { bytes: readFileSync(source), mode: modeOf(source) });
       last = rel;
     },
   };

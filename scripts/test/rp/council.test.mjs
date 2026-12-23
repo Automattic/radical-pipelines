@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import {
-  COUNCIL_COMMANDS, RpError, applyStep, continueRound, earlierRounds, endTurn, firstStep, newRoundFolder, nextStep, openRound, pathsOf, readRound,
+  COUNCIL_COMMANDS, RpError, applyStep, continueRound, digestOf, earlierRounds, endTurn, firstStep, newRoundFolder, nextStep, openRound, pathsOf, readRound,
 } from "../../../skills/radical-pipelines/scripts/council.mjs";
 
 const SCRIPT = new URL("../../../skills/radical-pipelines/scripts/council.mjs", import.meta.url).href;
@@ -38,12 +38,14 @@ function round(steps, { role = SPEC, members = ["a", "b"], n = 1, commit = C1 } 
   let drafts = 0;
   for (const [i, [kind, answers = {}, { files = { "1-spec/spec.md": "# Spec\n" }, ...fields } = {}]] of steps.entries()) {
     const drafting = DRAFTING.includes(kind), given = drafting ? (Object.keys(answers).length ? { secretary: answers } : {}) : answers;
-    for (const [id, answer] of Object.entries(given)) put(join(folder, "answers", String(i + 1), `${role}-${id}`), answer === "ready" ? "ready\n" : answer === "open" ? "open\nWith OPEN-1.\n" : `post\n${answer}\n`);
+    let posted = "";
     if (drafting && Object.keys(given).length) {
-      drafts++;
-      put(join(folder, "drafts", String(drafts), "commit.md"), "Write the spec\n");
-      for (const [path, contents] of Object.entries(files)) put(join(folder, "drafts", String(drafts), "files", path), contents);
+      const draft = join(folder, "drafts", String(++drafts));
+      put(join(draft, "commit.md"), "Write the spec\n");
+      for (const [path, contents] of Object.entries(files)) put(join(draft, "files", path), contents);
+      posted = ` ${digestOf(draft)}`;
     }
+    for (const [id, answer] of Object.entries(given)) put(join(folder, "answers", String(i + 1), `${role}-${id}`), answer === "ready" ? "ready\n" : answer === "open" ? `open${posted}\nWith OPEN-1.\n` : `post${posted}\n${answer}\n`);
     recorded.push({ kind, seats: (drafting ? ["secretary"] : members).map((id) => `${role}-${id}`), woken: [], unanswered: {}, checks: [], ...fields });
   }
   put(join(folder, "round.json"), JSON.stringify({ role, pipeline: "/repo/.pipelines/demo", commit, members, frontier: { action: "produce", target: "spec" }, steps: recorded }));
@@ -96,7 +98,7 @@ const messages = (count) => Array.from({ length: count }, (_, i) => { const path
 
 describe("what comes next in a round", () => {
   // Each case: the steps so far, and the next plan, from the round's folder.
-  const land = (n) => (folder) => ({ action: "land", draft: join(folder, "drafts", String(n)) });
+  const land = (n) => (folder) => ({ action: "land", draft: join(folder, "drafts", String(n)), digest: digestOf(join(folder, "drafts", String(n))) });
   const drafts8 = () => ({ action: "stalled", reason: "eight drafts without agreement" });
   const to = (...args) => (folder) => wake(folder, ...args);
   const cases = {
@@ -398,7 +400,8 @@ describe("answers", () => {
     for (const [folder, seat, step] of [[member, `${SPEC}-a`, "1"], [merge, `${SPEC}-secretary`, "2"]]) {
       const results = await Promise.all(files.map((file) => inProcess(["council post", folder, seat, step, file]))), accepted = results.findIndex(({ status }) => status === 0);
       assert.equal(results.filter(({ status }) => status === 0).length, 1, JSON.stringify(results));
-      assert.deepEqual(snapshot(join(folder, "answers", step)), { [seat]: `post\nMessage ${accepted}.\n` });
+      const posted = folder === merge ? ` ${digestOf(join(merge, "drafts/1"))}` : "";
+      assert.deepEqual(snapshot(join(folder, "answers", step)), { [seat]: `post${posted}\nMessage ${accepted}.\n` });
     }
     assert.deepEqual(snapshot(join(merge, "drafts")), { "1/commit.md": "Write the spec\n", "1/map.md": "# Map\n" });
   });
@@ -429,6 +432,25 @@ describe("the secretary's post", () => {
     assert.deepEqual(snapshot(join(revising, "drafts/2")), COPY);
     assert.deepEqual(snapshot(join(revising, "drafts/1")), first);
     assert.deepEqual(next(revising), wake(revising, 6, "Respond", ["a", "b"], 2));
+  });
+
+  it("records the digest of its copy, which a change of a file's bytes, of the mode Git keeps, or of the paths changes, and nothing else does", async () => {
+    const folder = drafting(), copy = join(folder, "drafts/1"), kept = join(folder, "kept"), spec = "files/1-spec/spec.md";
+    await post(folder, secretary, 2);
+    const [, posted] = readFileSync(join(folder, "answers/2", secretary), "utf8").split("\n", 1)[0].split(" ");
+    cpSync(copy, kept, { recursive: true });
+    // Each change to the copy, and whether it still gives the digest.
+    const changes = {
+      "none": [() => {}, true], "the same bytes written again": [() => writeFileSync(join(copy, spec), COPY[spec]), true], "a permission Git does not keep": [() => chmodSync(join(copy, spec), 0o600), true],
+      "a file's bytes": [() => writeFileSync(join(copy, spec), "# Spec\n"), false], "a file's mode": [() => chmodSync(join(copy, spec), 0o755), false], "a file more": [() => put(join(copy, "files/1-spec/spec/log.txt"), ""), false],
+      "a file less": [() => rmSync(join(copy, "commit.md")), false], "a file's name": [() => renameSync(join(copy, spec), join(copy, "files/1-spec/spac.md")), false], "the whole copy": [() => rmSync(copy, { recursive: true }), false],
+    };
+    for (const [what, [change, same]] of Object.entries(changes)) {
+      change();
+      assert.equal(digestOf(copy) === posted, same, what);
+      rmSync(copy, { recursive: true, force: true });
+      cpSync(kept, copy, { recursive: true });
+    }
   });
 
   it("freezes the files the draft links to, and refuses a link back into the draft", async () => {
@@ -463,7 +485,7 @@ describe("the secretary's post", () => {
   it("holds open blocks with --open, without being checked for publication", async () => {
     const folder = drafting();
     await post(folder, secretary, 2, { open: true, publishable: () => { throw new RpError("not checked"); } });
-    assert.equal(readFileSync(join(folder, "answers/2", secretary), "utf8"), "open\nA message.");
+    assert.equal(readFileSync(join(folder, "answers/2", secretary), "utf8"), `open ${digestOf(join(folder, "drafts/1"))}\nA message.`);
     assert.deepEqual(snapshot(join(folder, "drafts/1")), COPY);
   });
 
@@ -543,7 +565,7 @@ describe("checks that run once", () => {
       assert.deepEqual(apply(folder), { assigned, checks: assigned ? [check(folder)] : [] }, JSON.stringify(steps));
       assert.equal(existsSync(join(folder, "checks")), assigned);
     }
-    assert.deepEqual(JSON.parse(readFileSync(join(rounds, "8/checks/1/check.json"), "utf8")), { guardrail: "tests", text: TESTS.text, commit: "7".repeat(40), draft: 2 });
+    assert.deepEqual(JSON.parse(readFileSync(join(rounds, "8/checks/1/check.json"), "utf8")), { guardrail: "tests", text: TESTS.text, commit: "7".repeat(40), files: digestOf(join(rounds, "8/drafts/2/files")) });
   });
 
   it("are none when the project marks none", () => {
@@ -598,14 +620,24 @@ describe("checks that run once", () => {
       }
   });
 
-  it("are not run again on the next draft when its files are the same, whatever its messages", () => {
-    const folder = round([...upToDraft(2)]), record = join(folder, "checks/1");
-    put(join(record, "check.json"), JSON.stringify({ guardrail: "tests", text: TESTS.text, commit: C1, draft: 1 }));
-    outcome(record, "passed");
-    writeFileSync(join(folder, "drafts/2/commit.md"), "Answer the thread\n");
-    assert.deepEqual(apply(folder), { assigned: true, checks: [check(folder, 1, true)] });
-    writeFileSync(join(folder, "drafts/2/files/1-spec/spec.md"), "# Spec, revised\n");
-    assert.deepEqual(apply(folder), { assigned: true, checks: [check(folder, 2)] });
+  it("are not run again on the next draft when its files are the same, whatever its messages, and are when their bytes, modes, or paths differ", () => {
+    const evidence = "drafts/2/files/1-spec/spec/check.sh";
+    const drafts = {
+      "the same files": [() => writeFileSync(join(rounds, "1/drafts/2/commit.md"), "Answer the thread\n"), true],
+      "other bytes": [() => writeFileSync(join(rounds, "1", evidence), "exit 1\n"), false],
+      "another mode": [() => chmodSync(join(rounds, "1", evidence), 0o755), false],
+      "a file more": [() => put(join(rounds, "1", `${evidence}.log`), "ok\n"), false],
+    };
+    for (const [what, [change, same]] of Object.entries(drafts)) {
+      rmSync(rounds, { recursive: true, force: true });
+      const files = { "1-spec/spec.md": "# Spec\n", "1-spec/spec/check.sh": "exit 0\n" }, [positions, , objected, ready] = upToDraft(2);
+      const first = [positions, ["Merge", "Draft.", { files }]], folder = round(first), record = join(folder, "checks/1");
+      apply(folder);
+      outcome(record, "passed");
+      round([...first, objected, ready, ["Revise", "Draft.", { files }]]);
+      change();
+      assert.deepEqual(apply(folder), { assigned: true, checks: [same ? check(folder, 1, true) : check(folder, 2)] }, what);
+    }
   });
 
   it("belong to the first member listed, whose ready is refused until each says passed", async () => {
@@ -656,7 +688,7 @@ describe("checks that run once", () => {
 
   it("stop on a malformed record, naming it", () => {
     const folder = review(), path = join(folder, "checks/1/check.json");
-    for (const [text, reason] of [["{", /not valid JSON/], ["{}", /missing guardrail/], [JSON.stringify({ guardrail: "tests", text: "x", commit: "abc" }), /commit: must be/], [JSON.stringify({ guardrail: "tests", text: "x", commit: C1, draft: 0 }), /draft: must be/]]) {
+    for (const [text, reason] of [["{", /not valid JSON/], ["{}", /missing guardrail/], [JSON.stringify({ guardrail: "tests", text: "x", commit: "abc" }), /commit: must be/], [JSON.stringify({ guardrail: "tests", text: "x", commit: C1, files: "1" }), /files: must be/]]) {
       put(path, text);
       assert.throws(() => apply(folder), (error) => error instanceof RpError && error.message.startsWith(path) && reason.test(error.message));
     }
