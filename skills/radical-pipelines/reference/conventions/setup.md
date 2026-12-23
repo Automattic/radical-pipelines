@@ -118,11 +118,11 @@ Show `lifecycle-hooks.md` § Hook points. Capture instructions for each hook the
 
 ### Councils (optional)
 
-Defaults for each council's members (`councils.md`). Propose two `reviewer` members without a brief, each named after its model. Tell the owner that the member listed first runs the guardrails marked `once` and decides a tie.
+Defaults for each council's members (`councils.md`). Propose two `reviewer` members without a brief, each named after its model. Tell the owner what the order of the members decides.
 
 ### Models (optional)
 
-Defaults for each profile's and member's models, and for the `secretary`'s (`models.md`). Propose models from different providers for the two `reviewer` members. Tell the owner which subagent models the active tool cannot give a role.
+Defaults for each profile's and member's models, and for the `secretary`'s (`models.md`). Propose models from different providers for the two `reviewer` members. Tell the owner which subagent models the active tool cannot give a role (`tools/<tool>.md` § Models).
 
 ### Health monitoring (optional)
 

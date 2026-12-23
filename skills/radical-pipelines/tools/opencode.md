@@ -38,4 +38,4 @@ Stop a role with `opencode api POST /api/session/<session ID>/interrupt`, then e
 
 ## Models
 
-Pass as `model` the `provider/model[#variant]` string the model name the plan names resolves to: the string `.rp.md` maps the name to for opencode; else the name itself when it is such a string; else the model the Code Mode tool `opencode.models` finds by the name, your own provider's first.
+Pass as `model` the `provider/model[#variant]` string the model name the plan names resolves to: the string `.rp.md` maps the name to for opencode; else the name itself when it is such a string; else the model the Code Mode tool `opencode.models` finds by the name, your own provider's first. A role can give its subagents any of them.

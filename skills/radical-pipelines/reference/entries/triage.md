@@ -42,8 +42,8 @@ For the runs that need it, propose each run's configuration: its current `config
 
 - each route and why — or, when no predicate decides, the one deciding question;
 - the text of each intent, constraint, or proposal you will write;
-- the configuration to confirm or change: target phase in plain language without phase numbers, and each council's members in order, saying that the first runs the guardrails marked `once` and decides a tie;
-- each profile's and member's model and subagent model, saying which subagent models your tool cannot give a role, and the secretary's model;
+- the configuration to confirm or change: target phase in plain language without phase numbers, and each council's members in order, saying what the order decides (`../conventions/councils.md`);
+- each profile's and member's model and subagent model, saying which subagent models your tool cannot give a role (`tools/<tool>.md` § Models), and the secretary's model;
 - under each profile, the name of each guardrail and resource the run will carry for it;
 - the questions steps 1 to 3 left open.
 
@@ -76,7 +76,7 @@ Then prepare each route in the pipeline worktree:
 1. Modify the issue (`manage-issues.md`).
 2. Re-synthesize `intent.md` (`intent-format.md`) and commit it.
 
-Last, commit `config.json` per the **Commit format** convention; a new pipeline commits it with its intent.
+Last, commit `config.json` per the **Commit format** convention; a new pipeline commits it with its intent. When the turn record names an open round (`../run/state.md` § Names), tell the owner that the round finishes on what it read and that the council's next round reads what you prepared.
 
 ### 6. Run
 

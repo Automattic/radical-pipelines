@@ -14,4 +14,4 @@ In a council of several members, the first member listed runs each guardrail mar
 - Leave unmarked a rule about what a role writes, a rule that takes judgment, and a check whose result depends on the environment of the member that runs it.
 - Split a guardrail that holds both kinds.
 
-A spec or design doc council publishes nothing until each of its marked checks passes. A review states each one's outcome.
+A spec or design doc council publishes files only once each of its marked checks passes on them. A review states each one's outcome.

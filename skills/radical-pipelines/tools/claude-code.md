@@ -16,7 +16,7 @@ Call `SendMessage` with the role's agent ID and the message. A finished role res
 
 ## Find a role after a compaction
 
-Each of your subagents has its transcript at `~/.claude/projects/<project>/<session>/subagents/agent-<agent ID>.jsonl`. Search those files for the path of the role's assignment: the newest that holds it names the role's agent ID.
+Each of your subagents has its transcript at `~/.claude/projects/<project>/<session>/subagents/agent-<agent ID>.jsonl`. Search those files for the path of the role's assignment: the newest that holds it names the role's agent ID. For a secretary, require the same transcript to hold `You write for the council` followed by that council's profile.
 
 ## Turn end
 
@@ -33,7 +33,7 @@ Stop a running role with `TaskStop` and its agent ID; its transcript stays. A fi
 
 ## Models
 
-Pass as `model` the alias (`opus`, `sonnet`, `haiku`, `fable`) the model name the plan names resolves to: the alias `.rp.md` maps the name to for Claude Code, else the name itself.
+Pass as `model` the alias (`opus`, `sonnet`, `haiku`, `fable`) the model name the plan names resolves to: the alias `.rp.md` maps the name to for Claude Code, else the name itself. A role passes its subagents an alias too: a subagent model whose name resolves to none cannot be given.
 
 ## Unverified
 

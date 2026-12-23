@@ -10,10 +10,11 @@ Migrate from version 8.
 
 Do this first: `rp` stops on a `config.json` that holds `lanes` or `consolidation-briefs`. Ask the owner to finish each pipeline under way with the skill's previous version when they can. For each one they cannot finish, and each merged one they continue, with the owner's confirmation:
 
-1. Apply the plan of `rp close <pipeline folder> --branch <pipeline branch>` (`lifecycle-hooks.md` § Applying a plan) on each machine that has worked on it. It keeps the pipeline branch, and each other branch whose commits never landed. When it keeps one of those, name it to the owner and stop until that work is recovered.
-2. On the pipeline branch, in `config.json`, replace `lanes` with `councils`, and remove `consolidation-briefs` and the `models` entries of lanes that no longer exist, as the sections below do in `.rp.md`. Remove `1-spec/lanes/` and `2-design-doc/lanes/`, and the same folders under `certification/`.
-3. For each `open` thread of a `reviewer-<lane>`, also in a pipeline without `lanes`, show the owner its open findings, ask what becomes of each, and set its `status` to `withdrawn`. `rp check` reports such a thread as malformed while it is open.
-4. Commit.
+1. On each machine that has worked on it, list the branches its turn record holds (`../run/state.md` § Names), then apply the plan of `rp close <pipeline folder> --branch <pipeline branch>` (`lifecycle-hooks.md` § Applying a plan). It removes the pipeline worktree and keeps the pipeline branch, and each listed branch whose commits never landed. When a listed branch other than the pipeline branch remains, name it to the owner and stop until that work is recovered.
+2. Check out the pipeline branch in a temporary worktree, for the steps that follow.
+3. In `config.json`, convert `lanes` to `councils`: each profile's object of lanes becomes a list of members in the same order, so `"reviewer": { "a": { "brief": "…" }, "b": {} }` becomes `"reviewer": [{ "id": "a", "brief": "…" }, { "id": "b" }]`. Make in it the changes that § Lanes makes in `.rp.md`, and remove `consolidation-briefs` and the `models` entries of lanes that no longer exist. Remove `1-spec/lanes/` and `2-design-doc/lanes/`, and the same folders under `certification/`.
+4. For each `open` thread of a `reviewer-<lane>`, also in a pipeline without `lanes`, show the owner its open findings, ask what becomes of each, and set its `status` to `withdrawn`. `rp check` reports such a thread as malformed while it is open.
+5. Commit, and remove the temporary worktree.
 
 The finished artifacts stand, with their ids and certifications, and the closed threads stay as history. The review council reviews the change from its first round, whatever a `reviewer-<lane>` approved.
 
@@ -24,7 +25,7 @@ The finished artifacts stand, with their ids and certifications, and the closed 
 - Each lane becomes a member with its id and brief, in the order the lanes are declared. The `Lane` column of `Models` becomes `Member`. Rename a member called `secretary`.
 - Show, then remove, each lane's `after` and each consolidation brief. Offer to say the same in a member's brief.
 - A producer with a single lane has one member, who writes the artifact alone: there is no second session to consolidate it. Ask the owner which model and brief that member keeps, the lane's or the profile's.
-- Tell the owner that the member listed first runs the guardrails marked `once` and decides a tie.
+- Tell the owner what the order of the members decides.
 
 ### Renames
 
