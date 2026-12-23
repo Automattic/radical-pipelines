@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
   DESIGN, NOTES, P, PIPELINE, SPEC,
-  apply, certification, check, commitAll, configure, frontier, git, land, landRole, later, pipeline, plan, read, root, turnRecord, useRepo, wakeOf, worktreeAt, write, writeFile,
+  apply, certification, check, commitAll, configure, frontier, git, landRole, later, pipeline, read, root, run, turnRecord, useRepo, wakeOf, worktreeAt, write, writeFile,
 } from "./fixture.mjs";
-import { answer, assignmentOf, commandOf, converse, councilFolder, gitIn, hold, member, say, woken } from "./seats.mjs";
+import { answer, assignmentOf, commandOf, councilFolder, gitIn, hold, member, say, woken } from "./seats.mjs";
 
 const council = (...ids) => ids.map((id) => member(id)), ALL = { "spec-producer": council("a", "b"), "design-doc-producer": council("a", "b"), reviewer: council("a", "b") };
 const COMMIT = { "commit.md": "The council's result\n" };
@@ -102,6 +102,27 @@ describe("a review council that returns", () => {
     assert.equal(git(root, "ls-files", P("threads/*.md")).trim(), P(REVIEW_THREAD));
   });
 
+  // The review `ids` give, which asks for changes, and lands.
+  function giveReview(ids) {
+    if (ids.length > 1) return hold("reviewer", FINDING);
+    const { worktree } = wakeOf(apply(), "reviewer");
+    const out = say("Finding 1.\n", "thread", "open", join(worktree, PIPELINE), "--role", "reviewer", "--about", "implementation", "--body", "-");
+    assert.equal(out.status, 0, out.stderr);
+    gitIn(worktree, "add", "-A");
+    gitIn(worktree, "commit", "--quiet", "-m", "review");
+    return landRole("reviewer");
+  }
+  // The next plan wakes the reviewers `ids`, each on the council's thread, to read the whole change or the diff since `reviewed`.
+  function assertReads(ids, whole, reviewed) {
+    const lines = apply(), since = git(root, "diff", reviewed, "demo", "--", ".", ":(exclude).pipelines");
+    assert.notEqual(since, wholeChange());
+    assert.deepEqual(woken(lines), ids.length > 1 ? ids.map((id) => `reviewer-${id}`) : ["reviewer"]);
+    for (const name of woken(lines)) {
+      assert.equal(diffOf(lines, name), whole ? wholeChange() : since, name);
+      assert.ok(assignmentOf(lines, name).includes(join(wakeOf(lines, name).worktree, P(REVIEW_THREAD))));
+    }
+  }
+
   // Who gave the last review and who gives the next: whether each member then reads the whole change.
   const memberships = [
     ["the same members", ["a", "b"], ["a", "b"], false],
@@ -109,37 +130,45 @@ describe("a review council that returns", () => {
     ["one member fewer", ["a", "b", "c"], ["a", "b"], false],
     ["a new member", ["a", "b"], ["a", "c"], true],
     ["one member more", ["a"], ["a", "b"], true],
+    ["the one member that gave it", ["a"], ["a"], false],
+    ["one of those who gave it alone", ["a", "b"], ["b"], false],
+    ["another member alone", ["a"], ["b"], true],
+    ["a new member alone in place of several", ["a", "b"], ["c"], true],
   ];
   for (const [what, before, after, whole] of memberships)
     it(`with ${what} gives ${whole ? "every member the whole change" : "the diff since the last review"}`, () => {
       reviewing({ reviewer: council(...before) });
-      if (before.length > 1) hold("reviewer", FINDING);
-      else {
-        const { worktree } = wakeOf(apply(), "reviewer");
-        const out = say("Finding 1.\n", "thread", "open", join(worktree, PIPELINE), "--role", "reviewer", "--about", "implementation", "--body", "-");
-        assert.equal(out.status, 0, out.stderr);
-        gitIn(worktree, "add", "-A");
-        gitIn(worktree, "commit", "--quiet", "-m", "review");
-        landRole("reviewer");
-      }
+      giveReview(before);
+      const reviewed = head(worktreeAt("demo-review"));
       answerReview();
       reviewers(...after);
-      const lines = apply();
-      assert.deepEqual(woken(lines), after.map((id) => `reviewer-${id}`));
-      for (const id of after) {
-        assert.equal(diffOf(lines, `reviewer-${id}`) === wholeChange(), whole, id);
-        assert.ok(assignmentOf(lines, `reviewer-${id}`).includes(join(worktreeAt(`demo-review-${id}`), P(REVIEW_THREAD))));
-      }
+      assertReads(after, whole, reviewed);
     });
 
-  it("gives the whole change when who gave the last review is unknown, as in another clone", () => {
+  // With no turn record, as in another clone or after `rp close`, nothing says who gave the last review.
+  for (const [ids, whole] of [[["a", "b"], true], [["a"], false], [["default"], false]])
+    it(`gives ${ids.join(" and ")} ${whole ? "the whole change" : "the diff since the last review"} when nothing says who gave it`, () => {
+      reviewing({ reviewer: council(...ids) });
+      giveReview(ids);
+      const reviewed = head(worktreeAt("demo-review"));
+      answerReview();
+      assert.equal(run("close", join(root, PIPELINE), "--branch", "demo", "--apply").status, 0);
+      assert.equal(existsSync(turnRecord()), false);
+      assertReads(ids, whole, reviewed);
+    });
+
+  it("does not take who gave a later review, since reverted, to have given the one it left", () => {
     reviewing();
     hold("reviewer", FINDING);
+    const reviewed = head(worktreeAt("demo-review")), first = head();
     answerReview();
-    const held = JSON.parse(readFileSync(turnRecord(), "utf8"));
-    delete held.turns.reviewer.members;
-    writeFileSync(turnRecord(), JSON.stringify(held));
-    assert.equal(diffOf(apply(), "reviewer-a"), wholeChange());
+    reviewers("c", "d");
+    hold("reviewer", STANDS);
+    git(root, "checkout", "--quiet", first, "--", "src", ...["threads", "certification"].map(P));
+    commitAll("revert the second review and what it was of");
+    assert.deepEqual(frontier(), ["respond implementation"]);
+    answerReview(3);
+    assertReads(["c", "d"], true, reviewed);
   });
 
   it("gives the whole change to a member whose first round never landed, and to every other", () => {

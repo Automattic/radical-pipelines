@@ -327,6 +327,7 @@ describe("rp next", () => {
       ["a turn that names no role", { ...written, turns: { nobody: turn } }, "turns.nobody: names no role"],
       ["a role's turn on no branch", { ...written, turns: { "design-doc-producer": { worktree: at(), commit: head() } } }, "turns.design-doc-producer.branch: must be a non-empty string"],
       ["members that are no list of ids", { ...written, turns: { reviewer: { ...turn, "review-head": head(), members: [] } } }, "turns.reviewer.members: must be a non-empty list of member ids"],
+      ["members without the commit their review names", { ...written, turns: { reviewer: { ...turn, "review-head": head(), members: ["a"] } } }, "turns.reviewer.reviewed: must be the commit a message names"],
       ["a round of a role no council takes", { ...written, round: { role: "implementer", folder: at(), tip: head() } }, "round.role: must be one of spec-producer, design-doc-producer, reviewer"],
       ["a round without its pipeline tip", { ...written, round: { role: "reviewer", folder: at() } }, "round.tip: must be a full commit hash"],
       ["a landing that is no full commit hash", { ...written, round: { role: "reviewer", folder: at(), tip: head(), landing: "abc1234" } }, "round.landing: must be a full commit hash"],

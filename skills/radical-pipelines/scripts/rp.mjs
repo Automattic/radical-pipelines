@@ -621,7 +621,7 @@ export function parseTargets(value) {
 const STATUSES = ["open", "approved", "resolved", "withdrawn", "escalated", "answered"];
 // The statuses of a thread to the person: opened `escalated`, closed `answered`.
 const OWNER_STATUSES = ["escalated", "answered"];
-const MESSAGE = /^## (\S+) — ([0-9a-f]{7,64})$/;
+const MESSAGE = /^## (\S+) — ([0-9a-f]{7,64})$/, NAMED_COMMIT = /^[0-9a-f]{7,64}$/;
 
 // A role's name: a profile, or `<council's role>-<id>` for a seat of its council: its profile and the seat's id, null for a
 // profile; or null when the grammar does not hold.
@@ -795,6 +795,8 @@ export function awaitedRole(thread) {
 }
 const awaiting = (state, role) => state.threads.filter((thread) => awaitedRole(thread) === role).map((thread) => thread.path);
 
+// The commit the last review of a review thread names: the one in its opener's last message.
+const reviewedCommitOf = (thread) => thread.messages.findLast((message) => message.author === thread.opener).commit;
 // The review council's review thread in `state`, or undefined when it has none.
 const reviewOf = (state) => { const path = reviewThreadOf(state.threads.map((thread) => thread.path)); return state.threads.find((thread) => thread.path === path); };
 
@@ -1271,19 +1273,24 @@ function turnOf(state, entries, role) {
   return turn(entry.action === "respond" ? "Respond" : role.phase === IMPLEMENTATION.n ? "Implement" : "Produce", entry);
 }
 
+// The ids of the members who gave the last review of the review thread `thread`: those its certification names, or else those
+// the turn record holds for the commit that review names. When neither says, a council of one is taken to have given it,
+// and of a council of several it is not known: null.
+function giversOf(config, record, thread) {
+  const { members, reviewed } = record.turns.reviewer ?? {}, ids = idsOf(config, "reviewer");
+  return thread.members ?? (members && reviewed === reviewedCommitOf(thread) ? members : ids.length === 1 ? ids : null);
+}
 // The review council's later turn on its review thread, `open` or an approval: the thread, the commit whose code it last
-// reviewed, an approval's approved commit or else the one the reviewer's last message names, null when the clone lacks
-// it; whether the thread's certification pins the inputs it read; and `covered`, whether every configured member gave that
-// review: the ones its certification names, or else `recorded`, the ones the turn record holds. When neither says, only the
-// one member `default` is taken to have. Null on a first turn: the council has no review thread, withdrew it, or the
-// clone lacks the commit its approval last reviewed.
-function laterTurnOf(root, state, recorded) {
+// reviewed, an approval's approved commit or else the one its last review names, null when the clone lacks it; whether the
+// thread's certification pins the inputs it read; and `covered`, whether every configured member gave that review. Null on
+// a first turn: the council has no review thread, withdrew it, or the clone lacks the commit its approval last reviewed.
+function laterTurnOf(root, state, record) {
   const latest = reviewOf(state);
   if (!latest || latest.status === "withdrawn") return null;
-  const last = commitOf(root, latest.approvedCommit ?? latest.messages.findLast((message) => message.author === latest.opener).commit);
+  const last = commitOf(root, latest.approvedCommit ?? reviewedCommitOf(latest));
   if (isApproval(latest) && !last) return null;
-  const ids = idsOf(state.config, "reviewer"), gave = latest.members ?? recorded ?? null;
-  return { thread: latest.path, last, certified: Boolean(latest.approvedCommit), covered: gave ? ids.every((id) => gave.includes(id)) : isDefault(ids) };
+  const gave = giversOf(state.config, record, latest);
+  return { thread: latest.path, last, certified: Boolean(latest.approvedCommit), covered: gave !== null && idsOf(state.config, "reviewer").every((id) => gave.includes(id)) };
 }
 // What the reviewer reads on its later turn `later` at the turn commit `tip`: its `diff`, outside the pipelines folder
 // root, and the template values that say what the diff is. What the council has not reviewed: the turn commit against the
@@ -1375,7 +1382,7 @@ function assignmentOf(ctx, wake, tip, reviewHead, step = null) {
     // The review head sits on its review base; the turn commit is the review head, or above it on a repair in
     // place.
     values["review-base"] = requireCommit(root, `${reviewHead}^`, `the review base of ${reviewHead}`);
-    later = repair ? null : laterTurnOf(root, state, record.turns.reviewer?.members);
+    later = repair ? null : laterTurnOf(root, state, record);
     templateName = repair ? "reviewer-repair" : later ? "reviewer-later" : "reviewer-first";
     if (later) {
       const diff = join(gitDir, "rp", "reviewer.diff");
@@ -1451,7 +1458,8 @@ const onceOf = (config, profile) => Object.entries(config.guardrails).filter(([,
 // A turn holds its `worktree` and its turn `commit`. A turn that lands commits also holds their `branch`, and the review's
 // its `review-head`; without a `branch` it is a seat's in a round, a member's worktree being on no branch. The turn of a
 // council's role taken in a round names its council folder as `round`. The reviewer's also holds `member`, the id of the
-// one member that takes it alone, and `members`, the ids of those who gave the last review that landed.
+// one member that takes it alone, and `members`, the ids of those who gave the last review that landed, with `reviewed`,
+// the commit that review names.
 //
 // The open round holds its council's `role`, its council `folder`, `tip`, the pipeline tip it opened on, and `landing`, the
 // tip its landing is moving the pipeline branch to. While it is open, `woke` holds its phase, and `complete` and `reported`
@@ -1478,12 +1486,13 @@ function readRecord(root, pipelineBranch) {
   for (const [name, turn] of Object.entries(objectAt(data.turns, "turns", malformed))) {
     const at = entryName("turns", name), role = parseRole(name);
     if (!role || role.profile === "owner") malformed(`${at}: names no role`);
-    objectAt(turn, at, malformed, ["worktree", "branch", "commit", "review-head", "round", "member", "members"]);
+    objectAt(turn, at, malformed, ["worktree", "branch", "commit", "review-head", "round", "member", "members", "reviewed"]);
     for (const key of ["worktree", ...(role.seat === null || "branch" in turn ? ["branch"] : []), ...["round", "member"].filter((each) => each in turn)]) text(turn[key], `${at}.${key}`);
     if (!hash(turn.commit)) malformed(`${at}.commit: must be a full commit hash`);
     const lands = role.profile === "reviewer" && "branch" in turn;
     if (lands ? !hash(turn["review-head"]) : "review-head" in turn) malformed(`${at}.review-head: ${lands ? "must be a full commit hash" : "is only on a reviewer's turn"}`);
     if ("members" in turn && !isMemberList(turn.members)) malformed(`${at}.members: must be a non-empty list of member ids`);
+    if ("members" in turn && !NAMED_COMMIT.test(turn.reviewed)) malformed(`${at}.reviewed: must be the commit a message names`);
   }
   if (data.councils) text(data.councils, "councils");
   if (data.round) {
@@ -1858,6 +1867,8 @@ async function applyActions(root, plan, act, pipelineBranch) {
   if (plan.councils) await act(`remove-council ${plan.councils}`, () => rmSync(plan.councils, { recursive: true, force: true }));
   for (const removal of plan.closing) await act(`remove-worktree ${removal.path}`, () => removeWorktree(root, removal));
 }
+// What the reviewer's recorded turn holds of the last review that landed, which each of its later turns keeps.
+const lastReviewIn = ({ members, reviewed } = {}) => members ? { members, reviewed } : {};
 // Carries out a step's plan: what it does to worktrees and branches, the step of its round, each woken role's assignment,
 // and the turn record. A plan that wakes nobody because a round's draft lands or its council is stalled only completes the
 // council's thread, and one that names another turn to land changes nothing.
@@ -1877,9 +1888,9 @@ async function applyPlan(ctx, plan) {
   }
   await applyActions(root, plan, act, pipelineBranch);
   if (round?.opening) {
-    const { role, tip, members, commit, frontier: entry } = round, { turns } = readRecord(root, pipelineBranch), given = turns[role.name]?.members;
+    const { role, tip, members, commit, frontier: entry } = round, { turns } = readRecord(root, pipelineBranch);
     const worktree = reviews(role) ? worktreeOf(root, branchOfRole(pipelineBranch, role)) : root;
-    turns[role.name] = { worktree, branch: branchOfRole(pipelineBranch, role), commit, ...(reviews(role) ? { "review-head": commit } : {}), round: round.folder, ...(given ? { members: given } : {}) };
+    turns[role.name] = { worktree, branch: branchOfRole(pipelineBranch, role), commit, ...(reviews(role) ? { "review-head": commit } : {}), round: round.folder, ...lastReviewIn(turns[role.name]) };
     await save({ ...record, folder, turns, complete: completePhases(state, entries), reported: [], round: { role: role.name, folder: round.folder, tip }, councils: councilsFolderOf(ctx, config) });
     await act(`open the round ${round.folder}`, () => openRound(round.folder, { role: role.name, pipeline: join(root, folder), commit, members, frontier: entry }));
   }
@@ -1904,7 +1915,7 @@ async function applyPlan(ctx, plan) {
       if (seated) { turns[name] = { worktree, commit: tip, round: round.folder }; return; }
       // Who gives the review: the member that takes the turn, not one that repairs a file.
       const last = current.turns[name] ?? {}, gives = !turn.malformed.length ? member?.id : inPlace ? last.member : null;
-      turns[name] = { worktree, branch, commit: tip, ...(reviewHead ? { "review-head": reviewHead, ...(gives ? { member: gives } : {}), ...(last.members ? { members: last.members } : {}) } : {}) };
+      turns[name] = { worktree, branch, commit: tip, ...(reviewHead ? { "review-head": reviewHead, ...(gives ? { member: gives } : {}), ...lastReviewIn(last) } : {}) };
     });
   const kept = round || plan.held ? current.round : null;
   await save({ ...current, folder, turns, round: kept, woke: phasesOf([...plan.wakes, ...(kept ? [{ role: roleNamed(kept.role) }] : [])]),
@@ -2080,8 +2091,7 @@ async function cmdLand(args) {
   const bring = bringOf(ctx, role, branch, branchTip, reviews(role) ? turn["review-head"] : turn.commit);
   if (bring.refused) fail(`land: ${turn.worktree}: ${bring.refused}`);
   // A turn that repairs a file leaves the review with the members who gave it.
-  const { config } = ctx.state, last = record.turns.reviewer?.members ?? (isDefault(idsOf(config, "reviewer")) ? ["default"] : null);
-  const landed = await certifiedLanding(ctx, { role, where: turn.worktree, bring, read: turn.commit, givers: (thread) => turn.member ? [turn.member] : thread.members ?? last });
+  const landed = await certifiedLanding(ctx, { role, where: turn.worktree, bring, read: turn.commit, givers: (thread) => turn.member ? [turn.member] : giversOf(ctx.state.config, record, thread) });
   await finishLanding(ctx, landed, bringsReview(bring.changed) && turn.member ? { reviewers: [turn.member] } : {});
 }
 // Whether pipeline files a landing brings hold a message of the review council in its review thread.
@@ -2102,7 +2112,7 @@ async function certifiedLanding(ctx, { role, where, bring, read, givers }) {
   const certificate = doc && await certificationOf(root, folder, state.config, doc, read);
   if (certificate) subjects.push([doc, certificate]);
   for (const thread of state.threads.filter((each) => isReview(each) && bring.changed.has(each.path))) {
-    const head = isApproval(thread) && commitOf(root, thread.messages.findLast((message) => message.author === thread.opener).commit), members = givers(thread);
+    const head = isApproval(thread) && commitOf(root, reviewedCommitOf(thread)), members = givers(thread);
     if (head && members && !codeDiffers(root, head, bring.landed, pipelinesRoot)) subjects.push([thread, await certificationOf(root, folder, state.config, thread, head, bring.landed, members)]);
     else if (pipeline.certification(thread.path)) uncertified.push(thread);
   }
@@ -2126,8 +2136,9 @@ async function finishLanding(ctx, landed, { reviewers = null, round = false } = 
     try { gitText(root, ["merge", "--ff-only", "--quiet", landed]); }
     catch (error) { if (error instanceof RpError) fail(`land: ${root}: the pipeline branch cannot move to the landing: ${error.message}`); throw error; }
   }
-  if (reported.length || reviewers || round) writeRecord(root, pipelineBranch, { ...record, reported: [...record.reported, ...reported], ...(round ? { round: null } : {}),
-    turns: { ...record.turns, ...(reviewers ? { reviewer: { ...record.turns.reviewer, members: reviewers } } : {}) } });
+  const review = reviewers && reviewOf(after.state);
+  if (reported.length || review || round) writeRecord(root, pipelineBranch, { ...record, reported: [...record.reported, ...reported], ...(round ? { round: null } : {}),
+    turns: { ...record.turns, ...(review ? { reviewer: { ...record.turns.reviewer, members: reviewers, reviewed: reviewedCommitOf(review) } } : {}) } });
   process.stdout.write(reported.map((n) => `hook phase-completed ${n}\n`).join(""));
 }
 
