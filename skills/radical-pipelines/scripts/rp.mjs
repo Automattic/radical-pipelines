@@ -2161,14 +2161,17 @@ async function landRound(ctx, role) {
   await finish(await certifiedLanding(ctx, { role, where: next.draft, bring, read: commit, givers: () => members }), bring.changed);
 }
 // What `council post` runs on a draft its secretary posts to be confirmed (council.mjs § COMMANDS): it builds the
-// publication as the landing would on the pipeline the round opened on, and moves no branch.
+// publication as the landing would on the pipeline the round opened on, moves no branch, and returns why it cannot be
+// made, or null.
 async function publishable(round, path) {
-  const { root, rel } = locate(round.pipeline), { folder } = pipelineFolder(rel, "council post");
-  const { round: open } = recordOf(root, pipelineBranchOf(root, "council post"), folder, "council post"), role = roleNamed(round.role);
-  if (open?.role !== role.name || readRound(open.folder)?.commit !== round.commit) fail("its round is over: end your turn");
-  const ctx = { root, folder }, bring = await publicationOf(ctx, role, draftOf(role, path, round.frontier), { tip: open.tip, commit: round.commit });
-  const { rejected } = await landingOf(ctx, bring);
-  if (rejected.length) fail(rejected.map((entry) => `${entry.target === artifactOf(role)?.path ? `files/${entry.target}` : entry.target}: ${entry.reason}`).join("; "));
+  const command = "council post", { root, rel } = locate(round.pipeline), { folder } = pipelineFolder(rel, command);
+  const { round: open } = recordOf(root, pipelineBranchOf(root, command), folder, command), role = roleNamed(round.role);
+  if (open?.role !== role.name || readRound(open.folder)?.commit !== round.commit) wrong(command, "its round is over", "end your turn");
+  try {
+    const ctx = { root, folder }, bring = await publicationOf(ctx, role, draftOf(role, path, round.frontier), { tip: open.tip, commit: round.commit });
+    const { rejected } = await landingOf(ctx, bring);
+    return rejected.map((entry) => `${entry.target === artifactOf(role)?.path ? `files/${entry.target}` : entry.target}: ${entry.reason}`).join("; ") || null;
+  } catch (error) { if (error instanceof RpError) return error.message; throw error; }
 }
 
 // A draft folder a secretary posted (README.md § Publication), read for its council's `role`: `files`, each [path from

@@ -127,9 +127,10 @@ describe("what comes next in a round", () => {
     "the responses are counted on each draft": [[...upToDraft(2), ...times(8, ["Respond", OBJECTION])], to(14, "Respond", ["a", "b"], 2)],
     "an eighth draft is written": [[...upToDraft(7), ["Respond", OBJECTION], ["Respond", READY]], to(23, "Revise", ["secretary"], 7)],
     "an eighth draft can be confirmed": [[...upToDraft(8), ["Respond", READY]], land(8)],
-    "an eighth draft can be talked about": [[...upToDraft(8), ["Respond", OBJECTION]], to(25, "Respond", ["a", "b"], 8)],
-    "an eighth draft that needs a revision stalls": [[...upToDraft(8), ["Respond", OBJECTION], ["Respond", READY]], drafts8],
-    "an eighth draft that needs settling after nine responses stalls": [[...upToDraft(8), ...times(9, ["Respond", OBJECTION])], drafts8],
+    "a seventh draft can still be talked about": [[...upToDraft(7), ["Respond", OBJECTION]], to(22, "Respond", ["a", "b"], 7)],
+    "an eighth draft waits for every member's first response": [[...upToDraft(8), ["Respond", { a: "An objection." }]], to(24, "Respond", ["b"], 8)],
+    "an eighth draft stalls at the first message about it, which no response can undo": [[...upToDraft(8), ["Respond", OBJECTION]], drafts8],
+    "an eighth draft stalls at a message from every member": [[...upToDraft(8), ["Respond", { a: "An objection.", b: "Another." }]], drafts8],
     "an eighth draft with open blocks every member is ready on stalls": [[...upToDraft(8, "open"), ["Respond", READY]], drafts8],
     "two turns without an answer wake the seat again": [[["Position", { a: "Position of a." }, { unanswered: { [`${SPEC}-b`]: 2 } }]], to(1, "Position", ["b"])],
     "three turns without an answer stall the round, naming the seat": [[["Position", {}, { unanswered: { [`${SPEC}-b`]: 3 } }]], () => ({ action: "stalled", reason: `${SPEC}-b ended three turns without answering` })],
@@ -494,7 +495,7 @@ describe("the secretary's post", () => {
     const folder = drafting(), given = [];
     const publishable = async (data, draft) => {
       given.push([data, snapshot(draft)]);
-      if (/^open spec/.test(readFileSync(join(draft, "messages/1.md"), "utf8"))) throw new RpError("messages/1.md: a spec-producer opens no thread about spec");
+      return /^open spec/.test(readFileSync(join(draft, "messages/1.md"), "utf8")) ? "messages/1.md: a spec-producer opens no thread about spec" : null;
     };
     await refused(folder, /council post: the draft cannot be published: messages\/1\.md: a spec-producer opens no thread about spec\ncorrect it in .*\/draft, and run/, () => post(folder, secretary, 2, { publishable }));
     assert.deepEqual(given, [[readRound(folder), COPY]]);
@@ -502,6 +503,12 @@ describe("the secretary's post", () => {
     writeFileSync(join(pathsOf(folder).draft, "messages/1.md"), "escalate intent\n\nA question.\n");
     assert.deepEqual(await post(folder, secretary, 2, { publishable }), { stdout: "step 2 answered: end your turn\n" });
     assert.equal(next(folder).kind, "Respond");
+  });
+
+  it("is refused by what no correction of the draft mends in its own words, writing nothing", async () => {
+    const folder = drafting(), before = snapshot(folder);
+    await refused(folder, /^council post: its round is over\nend your turn$/, () => post(folder, secretary, 2, { publishable: () => { throw new RpError("council post: its round is over\nend your turn"); } }));
+    assert.deepEqual(snapshot(folder), before);
   });
 
   it("holds open blocks with --open, without being checked for publication", async () => {

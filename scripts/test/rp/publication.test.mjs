@@ -128,6 +128,22 @@ describe("what a council publishes", () => {
     assert.deepEqual(refs(), before);
   });
 
+  // How a round ends behind a secretary still at work on it.
+  const endings = {
+    "another round opened with other members": () => { configure({ councils: { ...COUNCILS, "design-doc-producer": [member("a"), member("c")] } }); commitAll("another member"); apply(); },
+    "no round is open": () => writeFileSync(turnRecord(), JSON.stringify({ ...record(), round: null })),
+  };
+  for (const [what, end] of Object.entries(endings))
+    it(`is asked no correction once its round is over: ${what}`, () => {
+      design();
+      const lines = toMerge("design-doc-producer"), posts = commandOf(lines, "design-doc-producer-secretary");
+      end();
+      draftIn(posts.folder, { ...COMMIT, [`files/${DESIGN}`]: "# Design doc\n" });
+      const out = say("The draft.\n", "council", "post", posts.folder, "--role", posts.role, "--step", String(posts.step), "--body", "-");
+      assert.deepEqual([out.status, out.stderr], [1, "rp: council post: its round is over\nend your turn\n"]);
+      assert.equal(existsSync(join(posts.folder, "drafts/1")), false);
+    });
+
   it("is not looked at in a draft posted with open blocks", () => {
     design();
     assert.equal(postDraft(toMerge("design-doc-producer"), "design-doc-producer-secretary", { "messages/1.md": "OPEN-1\n" }, { open: true }).status, 0);

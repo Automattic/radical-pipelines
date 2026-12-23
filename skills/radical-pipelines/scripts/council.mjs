@@ -12,7 +12,8 @@
 //                      Position   every member, with `post`: the first step
 //                      Merge      the secretary, with `post`: draft 1, once every position is in
 //                      Respond    every member, with `post` or `ready`: after each draft, and again while a member posts.
-//                                 The first one on a draft without open blocks, all `ready`, confirms it
+//                                 The first one on a draft without open blocks, all `ready`, confirms it; the eighth
+//                                 draft gets no other
 //                      Revise     the secretary, with `post`: the next draft, once every member is ready after messages
 //                      Settle     the secretary, with `post`: the next draft, deciding what is still open, once every member
 //                                 is ready on open blocks nobody posted about, or after nine Respond steps on one draft
@@ -127,9 +128,10 @@
 //   `run(args, publishable)` takes parseArgs's result, with `step`, a value, and `open`, a flag, beside `_`, `role` and `body`.
 //   It records the seat's one answer, prints a line, and may return a promise.
 //     publishable(round, draft)   for the secretary's post without --open: builds the publication of the draft folder `draft`
-//                             of `round` (§ readRound) without moving any branch, and throws RpError when it cannot be made.
-//                             Its message is the reason, naming files by their path in the draft folder. `draft` also holds
-//                             `map.md`, which is not published. May return a promise.
+//                             of `round` (§ readRound) without moving any branch, and returns null, or the reason it cannot
+//                             be made, naming files by their path in the draft folder. `draft` also holds `map.md`, which is
+//                             not published. What no correction of the draft mends, as a round that is over, it throws as
+//                             RpError. May return a promise.
 //
 // SHARED CRITERIA, which rp.mjs reads its own files and commands by
 //
@@ -347,8 +349,8 @@ function stepAfter(folder, round) {
   // The Respond steps on the last draft: when the first is all `ready`, nobody has posted about it.
   const drafted = steps.findLastIndex(drafts), responds = n - 1 - drafted, ready = answers[n - 1].every((answer) => answer.kind === "ready");
   if (ready && responds === 1 && answers[drafted][0].kind !== "open") return { action: "land", draft, digest: answers[drafted][0].digest };
-  if (!ready && responds < MAX_RESPONDS) return wake(n + 1, "Respond");
   if (posted >= MAX_DRAFTS) return { action: "stalled", reason: "eight drafts without agreement" };
+  if (!ready && responds < MAX_RESPONDS) return wake(n + 1, "Respond");
   return wake(n + 1, responds > 1 && responds < MAX_RESPONDS ? "Revise" : "Settle");
 }
 export function nextStep(folder, members) {
@@ -504,9 +506,8 @@ async function cmdPost(args, publishable) {
   const message = messageOf(args, command);
   if (!drafts(turn.step)) return record(turn, command, "post", message);
   const digest = await freeze(turn, command, async (round, draft) => {
-    if (args.open) return;
-    try { await publishable(round, draft); }
-    catch (error) { if (error instanceof RpError) wrong(command, `the draft cannot be published: ${error.message}`, `correct it in ${pathsOf(turn.folder).draft}, and run the command again`); throw error; }
+    const reason = args.open ? null : await publishable(round, draft);
+    if (reason) wrong(command, `the draft cannot be published: ${reason}`, `correct it in ${pathsOf(turn.folder).draft}, and run the command again`);
   });
   record(turn, command, `${args.open ? "open" : "post"} ${digest}`, message);
 }
