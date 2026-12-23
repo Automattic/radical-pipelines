@@ -9,7 +9,7 @@ The spec, the design doc, and the review each belong to a council. With one memb
 - `councils` replaces `lanes` in `config.json`: the members of `spec-producer`, `design-doc-producer`, or `reviewer`, in order, each with an `id` and an optional `brief`. `models` takes each member by `<profile>-<member id>`, and `secretary`. `lanes`, a lane's `after`, and `consolidation-briefs` are removed, and `rp` stops on them.
 - The reviewer's role is `reviewer`, with one review thread and the branch `<pipeline branch>-review`. The frontier says `review`, and `rp check --json` has one `review` in place of `reviews`.
 - A guardrail marked `once`, such as a test suite, is run by a council's first member for all of them.
-- `rp council post` and `rp council ready` record a seat's answer to a step. The council's thread, drafts, and merge map live outside the repository, beside the worktrees, until `rp close` removes them.
+- `rp council post` and `rp council ready` record a seat's answer to a step. The council's thread, drafts, and merge map stay beside the worktrees, never committed, until `rp close` removes them.
 - `rp next` prints `stalled` when a council cannot go on, and `rp start --apply` continues it.
 - The hooks `before-landing-lane` and `after-landing-lane` become `before-landing-review` and `after-landing-review`, and the placeholder `{lane}` becomes `{member}`.
 - A later review in a clone that lacks the commit last reviewed reads the whole change instead of stopping.

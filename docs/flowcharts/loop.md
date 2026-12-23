@@ -20,11 +20,12 @@ flowchart TD
     WAKE --> WAIT["End the turn; resume on role reports and health ticks"]
     WAIT --> ENDED{"A role ended its turn?"}
     ENDED -->|No| WAIT
-    ENDED -->|"Blocker"| REPAIR["Repair what it names; it is not landed"]
+    ENDED -->|"Blocker"| REPAIR{"It is not landed. Can what it names be repaired?"}
     ENDED -->|Done| LAND["rp land --role: the reviewer between its landing hooks; it validates, cherry-picks a review, certifies, and commits. For a seat of a council it records that the turn ended; for a council's role it publishes the confirmed draft"]
     LAND --> PC["Fire phase-completed for each phase it prints; report one line to the owner, but for a seat of a council"]
     PC --> ALL{"Every woken role landed or blocked?"}
-    REPAIR --> ALL
+    REPAIR -->|"Yes: repair it"| ALL
+    REPAIR -->|No| CLOSE
     ALL -->|No| WAIT
     ALL -->|Yes| PLAN
 ```

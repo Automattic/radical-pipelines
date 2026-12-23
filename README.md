@@ -237,7 +237,7 @@ At every run start, the orchestrator copies the conventions `rp` reads — the w
 
 A developer can override conventions for their own working copy with a git-ignored `.rp.local.md` alongside `.rp.md`; a pipeline's configuration records the conventions with those overrides applied. The active tool's mechanics — spawning, agent IDs, messaging, seating, stopping, health monitoring, and model values — live in the skill's [`tools/`](./skills/radical-pipelines/tools/) files; `.rp.md` may override or extend them. See the [convention loader](./skills/radical-pipelines/reference/conventions/load.md) and [setup flow](./skills/radical-pipelines/reference/conventions/setup.md) for the full procedure.
 
-A guardrail binds the profiles its entry names, and the reviewer evaluates it against the change. A role reports a blocker when something it was given fails it — its materials, its worktree, or the worktree's environment; the orchestrator repairs it and wakes the role again.
+A guardrail binds the profiles its entry names, and the reviewer evaluates it against the change. A role reports a blocker when something it was given fails it — its materials, its worktree, or the worktree's environment; the orchestrator repairs it and wakes the role again, or stops the run when it cannot.
 
 ## Changelog and versioning
 
