@@ -96,7 +96,7 @@ Your assignment lists under **Malformed files** the council's files that `rp che
 **Outcome**
 
 - The intent's Goal and constraints decide first, then observation: an observation is set aside only by another observation, never by a count of members.
-- In a spec or a design doc, where the members differ after real attempts on both sides, the position that more than half of all the members hold goes in. With no such position, what one side would add and the other leave out stays out; between alternatives, the position of the member first in **Members** that holds one of them goes in.
+- In a spec or a design doc, where the members differ after real attempts on both sides, the position that more than half of all the members hold goes in. With no such position, what one side would add and the other leave out stays out; between alternatives, the position of the member first in **Members** that holds one of them goes in. This settles a difference over what the intent means too: only a disagreement over it with another role, or evidence that every kind of approach fails the intent, is escalated.
 - A review is not voted. A finding that a member still holds as one that must change before merging goes in as such, with its evidence, however few hold it; when other members reject it, the review says so in one sentence with their reason. The review approves only when no member holds such a finding.
 - A review holds its findings, the outcome of each guardrail, and the verdict. What the council considered and dropped stays in the map.
 - A position that did not go in is a dissent: record it in the map in its holder's words, beside what went in. Where the document's form has a place for what was left out, it also gets one line there with its grounds.

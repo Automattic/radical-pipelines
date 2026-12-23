@@ -155,6 +155,7 @@ Once a posted draft gives an id, it is never renumbered or reused, also when its
 - When a disagreement does not move after real attempts on both sides, state your final position in one message and run `council redraft` in the next step.
 {{^review}}
 - The position more than half of all the members hold then goes in. With no such position, what one side would add stays out; between alternatives, the one held by the member the project lists first goes in. A position that did not go in is recorded as a dissent, in its holder's words.
+- This settles a difference over what the intent means too: only a disagreement over it with another role, or evidence that every kind of approach fails the intent, is escalated.
 {{/review}}
 {{#review}}
 - A review is not voted: a finding you still hold as one that must change before merging, after hearing the others, goes in with their answer to it, and the council does not approve while you hold it. What this assignment says about disagreeing with the author applies to you.

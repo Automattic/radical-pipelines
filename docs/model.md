@@ -205,6 +205,8 @@ An observation is set aside only by another observation, never by a count of mem
 - With no such position, what one side would add stays out: the burden is on the clause. Always taking one member's side would let that member add a requirement the others reject.
 - With no such position between two alternatives, the one held by the member listed first goes in. The owner chooses the order.
 
+This settles a difference over what the intent means too: a difference inside a council alone never reaches the owner.
+
 A review is not voted. The council approves only when every member would merge the change, and a finding one member still holds as one that must change goes in with its evidence, beside the reason the others reject it. The author answers it, as any finding. Voting could drop a real defect that only one member found.
 
 A position that did not go in is a **dissent**, recorded in the merge map in its holder's words. The orchestrator tells the owner how many there are and where. The artifact holds the final truth only, and gives an alternative one line where its form has a place for it.
