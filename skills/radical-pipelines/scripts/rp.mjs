@@ -1707,12 +1707,15 @@ async function planOf(ctx) {
     plan.creations.push({ role: { name }, branch, path, gitDir });
     return { worktree: path, branch, gitDir };
   };
-  // A member's seat: its worktree at the round's commit, on no branch, returned to it when the round opens.
+  // A member's seat: its worktree at the round's commit, on no branch, returned to it when the round opens. What the turn
+  // record does not give to the member is never taken for its worktree: it stops the plan, before anything is recorded.
   const memberSeat = (role, name, id, { head, opening }) => {
     const branch = branchOfRole(pipelineBranch, role), held = memberWorktreeOf(root, record, name, "next");
     if (held && opening) plan.moves.push({ role: { name }, path: held, head });
     if (held) return { worktree: held, branch, gitDir: gitDirOf(held) };
-    const path = memberPathOf(main, config, pipelineBranch, role, id), gitDir = newGitDirOf(root, path, reserved);
+    const path = memberPathOf(main, config, pipelineBranch, role, id);
+    if (lstatOf(path)) fail(`next: something is at ${path}, where the worktree of ${name} goes: move or remove it, then plan again`);
+    const gitDir = newGitDirOf(root, path, reserved);
     plan.creations.push({ role: { name }, path, gitDir, head });
     return { worktree: path, branch, gitDir };
   };

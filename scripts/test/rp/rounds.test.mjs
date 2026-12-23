@@ -247,12 +247,14 @@ describe("a round under way", () => {
 
   it("whose opening stopped halfway opens again once the cause is repaired, with one round and every seat", () => {
     pipeline(0, { councils: COUNCILS });
-    const taken = join(root, ".worktrees/demo-spec-b/file.txt");
-    put(taken, "x\n");
+    // Git still records a worktree whose folder is gone, and makes no other in its place.
+    const missing = join(root, ".worktrees/demo-spec-b");
+    git(root, "worktree", "add", "--quiet", "--detach", missing);
+    rmSync(missing, { recursive: true });
     const out = run("next", abs(PIPELINE), "--apply");
     assert.equal(out.status, 1);
     assert.match(out.stderr, /next --apply: create-worktree .*demo-spec-b/);
-    rmSync(join(root, ".worktrees/demo-spec-b"), { recursive: true });
+    git(root, "worktree", "prune");
     const lines = apply();
     assert.deepEqual(woken(lines), ["spec-producer-a", "spec-producer-b"]);
     assert.deepEqual(["a", "b"].map((id) => head(wakeOf(lines, `spec-producer-${id}`).worktree)), [head(), head()]);

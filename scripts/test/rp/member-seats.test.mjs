@@ -110,6 +110,42 @@ describe("the seats of a council of several members", () => {
       }
     });
 
+  // What stands where a member's worktree goes, which this pipeline did not put there.
+  const others = {
+    "a detached worktree": (path) => git(root, "worktree", "add", "--quiet", "--detach", path),
+    "the worktree of a branch": (path) => git(root, "worktree", "add", "--quiet", "-b", "demo-spec-b", path),
+    "a folder": () => {},
+  };
+  for (const [what, make] of Object.entries(others))
+    it(`are not made over ${what}: next stops as often as it runs, recording nothing, and close leaves it`, () => {
+      pipeline(0, { councils: COUNCILS });
+      const other = worktreeAt("demo-spec-b");
+      make(other);
+      put(join(other, "work.txt"), "work\n");
+      const before = refs();
+      for (const args of [[], ["--apply"], ["--apply"]]) {
+        const out = run("next", abs(PIPELINE), ...args);
+        assert.deepEqual([out.status, out.stdout], [1, ""]);
+        assert.match(out.stderr, /something is at .*demo-spec-b, where the worktree of spec-producer-b goes/);
+      }
+      assert.deepEqual([refs(), existsSync(turnRecord())], [before, false]);
+      assert.deepEqual(close("--apply"), []);
+      assert.equal(readFileSync(join(other, "work.txt"), "utf8"), "work\n");
+      assert.deepEqual(refs(), before);
+    });
+
+  it("are not made over a member's of another pipeline, whose branch and member give the same path", () => {
+    pipeline(0, { councils: { "spec-producer": [member("a-spec-b"), member("b")] } });
+    apply();
+    const theirs = worktreeAt("demo-spec-a-spec-b"), other = join(worktreeAt("other"), PIPELINE);
+    put(join(theirs, "work.txt"), "work\n");
+    git(root, "worktree", "add", "--quiet", "-b", "demo-spec-a", worktreeAt("other"));
+    const out = run("next", other, "--apply");
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /something is at .*demo-spec-a-spec-b, where the worktree of spec-producer-b goes/);
+    assert.deepEqual([existsSync(turnRecord("demo-spec-a")), readFileSync(join(theirs, "work.txt"), "utf8")], [false, "work\n"]);
+  });
+
   it("another worktree the record does not give to a member is left as it is", () => {
     pipeline(0, { councils: COUNCILS });
     const other = worktreeAt("demo-spec-c");
