@@ -1,4 +1,9 @@
+{{#council}}
+You are reviewing the code at this commit, `{{turn-commit}}`, against `{{review-base}}`. It addresses this issue: {{intent}}.
+{{/council}}
+{{^council}}
 You are reviewing the code on this branch, `{{branch}}`, against `{{review-base}}`. It addresses this issue: {{intent}}.
+{{/council}}
 {{#later-inputs}}
 Its later inputs: {{later-inputs}}
 {{/later-inputs}}
@@ -13,7 +18,7 @@ Report anything wrong, missing, risky, or more than the issue needs. Feel free t
 Your review is in {{thread}}.
 {{#whole-change}}
 {{#new-member}}
-A member of the council may not have reviewed this change yet, so {{diff}} holds all of it.
+Not every current reviewer gave the last review, or it is unknown who did, so {{diff}} holds the whole change.
 {{/new-member}}
 {{^new-member}}
 This clone lacks the commit you last reviewed, so {{diff}} holds the whole change.

@@ -39,7 +39,7 @@ A reviewer's templates also use `review-base`, and its later-turn template:
 
 - `thread`: the review thread; and `thread-arg`, that path as one shell word.
 - `diff`: the diff it reads.
-- `whole-change`: a flag, true when that diff is the whole change and not what changed since the reviewer's last message; and `new-member`, a flag, true when the reason is a member of the council that the last review does not name or cannot be known to include, and not a commit the clone lacks.
+- `whole-change`: a flag, true when that diff is the whole change and not what changed since the reviewer's last message; and `new-member`, a flag, true when the reason is a configured member that did not give the last review, or in a council of several may not have, and not a commit the clone lacks.
 - `code-changed`: a flag, true when that diff holds a change or a merge of the base branch conflicted.
 - `conflicts`: a list of the paths that conflicted.
 - `changed-inputs`: a list of the paths of the inputs that changed since the reviewer read them.

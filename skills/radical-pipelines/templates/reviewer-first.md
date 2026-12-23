@@ -1,4 +1,9 @@
+{{#council}}
+Review the code at this commit, `{{turn-commit}}`, against `{{review-base}}`. It addresses this issue: {{intent}}.
+{{/council}}
+{{^council}}
 Review the code on this branch, `{{branch}}`, against `{{review-base}}`. It addresses this issue: {{intent}}.
+{{/council}}
 {{#later-inputs}}
 Its later inputs: {{later-inputs}}
 {{/later-inputs}}

@@ -32,6 +32,8 @@ At these paths in {{pipeline-folder}}:
 
 {{/malformed-files}}
 {{^malformed-files}}
+- Pipeline folder: {{pipeline-folder}}
+- Intent: {{intent}}
 - Members: {{members}}
 - Council folder: {{council-folder}}
 - Thread: {{council-thread}}

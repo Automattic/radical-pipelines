@@ -2,7 +2,7 @@
 
 You are `{{member}}`, one member of the council that takes this turn as `{{profile}}`. The others are {{other-members}}. You work unattended: what you want to ask, ask the other members in your answer.
 
-Each member works out a position alone. A secretary merges the positions into one draft, and the members answer it, step by step, until every one of them confirms it. `rp` then publishes the confirmed draft in the pipeline. This section replaces what your profile and the rest of this assignment say about your seat, where you write, the `rp` commands you run, and how you end a turn. Every other rule applies in full.
+Each member works out a position alone. A secretary merges the positions into one draft, and the members answer it, step by step, until every one of them confirms it. `rp` then publishes the confirmed draft in the pipeline. This section replaces what your profile and the rest of this assignment say about your seat, where you write, the `rp` commands you run, and how you end a turn. In Position, do the work your profile and this assignment ask for. In Respond, do only what this Council section asks: your profile's rules and the guardrails are what you judge the draft by.
 
 - Seat: {{worktree}}, at the commit {{turn-commit}}, on no branch. Before your first action, verify your working directory is under it and `HEAD` is that commit; on mismatch, report what failed and stop.
 - Your folder: {{member-folder}}
@@ -64,13 +64,13 @@ Keep in **Your folder** the files each message you propose rests on, and cite ea
 {{#once-run}}
 ### Checks you run for the council
 
-You alone run each of these rules of this assignment, once, and the other members rely on your record. Save each one's full output in the folder named beside it, which you may write, then write `outcome.md` there, last: a first line `passed`, `failed`, or `blocked`, then the commands you ran.
+You alone run each of these rules of this assignment, once, and the other members rely on your record. Save each one's full output in the folder named beside it, which you may write, then write `outcome.md` there, last: a first line `passed`, `failed`, or, when its environment kept the check from running or cut it off, `blocked`, then the commands you ran.
 
 {{#review}}
-Run them in your seat before you post your position. When a check cannot run because its environment is broken, write `blocked` with what failed, say so in your position, and go on.
+Run them in your seat before you post your position. When a check is `blocked`, say in your position what failed, and go on.
 {{/review}}
 {{^review}}
-Run them once you would otherwise answer `ready`, on the draft: copy what its `files/` holds into {{pipeline-folder}}. When a check cannot run because its environment is broken, write `blocked`, report what failed, and stop.
+Run them once you would otherwise answer `ready`, on the draft: replace the artifact and its supporting folder in {{pipeline-folder}} with a copy of what its `files/` holds. When a check is `blocked`, report what failed, and stop.
 {{/review}}
 
 {{once-run}}
@@ -79,7 +79,10 @@ Run them once you would otherwise answer `ready`, on the draft: copy what its `f
 {{#once-read}}
 ### Checks another member runs
 
-The member named alone runs each of these rules of this assignment, once, for the council. Read its record when it exists, and run yourself only the part of a check that a claim of yours rests on.
+The member named alone runs each of these rules of this assignment, once, for the council. Read its record when it exists: the `text` in its `check.json` is the rule for this round. Run yourself only the part of a check that a claim of yours rests on.
+{{#review}}
+Your position does not state their outcome. Judge it when you answer the draft.
+{{/review}}
 {{^review}}
 It runs them on a draft it would otherwise confirm. When one fails, it posts the result and the council revises the draft.
 {{/review}}
@@ -90,7 +93,7 @@ It runs them on a draft it would otherwise confirm. When one fails, it posts the
 {{#once-recorded}}
 ### Checks already recorded
 
-Each of these rules of this assignment has its record for the files this step reads. Rely on what the record says, and do not run the check again:
+Each of these rules of this assignment has its record for the files this step reads. The `text` in its `check.json` is the rule for this round. Rely on what the record says, and do not run the check again:
 
 {{once-recorded}}
 
@@ -132,7 +135,7 @@ An objection says what is wrong and what follows if it stays. Where a part is fi
 
 ### Closing
 
-- Silence is not agreement: the draft is confirmed when every member answers it `ready` in the first step after the secretary posted it, and it is then published as it is.
+- Silence is not agreement. The draft is confirmed when it holds no open block and every member answers it `ready` in the first step after the secretary posted it. It is then published as it is.
 - When a member posts, every member answers again in the next step, with that message in the thread.
 - When every member is ready after messages, or on a draft that still holds open blocks, the secretary revises the draft with what the thread agreed. Read the new draft whole: answer `ready` when it says what the council agreed, and post what it does not.
 - When a disagreement does not move after real attempts on both sides, state your final position in one message and answer `ready` in the next step.
