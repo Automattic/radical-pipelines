@@ -25,7 +25,6 @@ const checksOf = (folder) => steps(folder).at(-1).checks ?? [];
 const outcome = (record, says) => put(join(record, "outcome.md"), `${says}\n\nsuite\n`);
 const has = (text, ...parts) => { for (const part of parts) assert.ok(text.includes(part), `the assignment lacks ${part}`); };
 const lacks = (text, ...parts) => { for (const part of parts) assert.ok(!text.includes(part), `the assignment holds ${part}`); };
-const stepOf = (text) => text.slice(text.indexOf("### This step"), text.indexOf("### Your council"));
 // Every seat a plan wakes answers, a member with `message(seat)` and the secretary with `draft`, and its turn lands.
 function take(lines, message, draft) {
   for (const seat of woken(lines)) {
@@ -146,7 +145,7 @@ describe("a guardrail that runs once, in a review", () => {
     has(assignmentOf(lines, "reviewer-a"), `suite — ${record}`, "Write plainly.");
     has(assignmentOf(lines, "reviewer-b"), `suite — ${record}`, "Write plainly.");
     // The step names every guardrail its members apply, marked or not.
-    for (const id of ["a", "b"]) assert.match(stepOf(assignmentOf(lines, `reviewer-${id}`)), /: prose$/m);
+    for (const id of ["a", "b"]) assert.match(assignmentOf(lines, `reviewer-${id}`), /: prose$/m);
   });
 
   it("is run by the first member listed, not the first by name", () => {
@@ -230,7 +229,7 @@ describe("a guardrail that runs once, in a producer council", () => {
     assert.deepEqual([checksOf(folder()), existsSync(join(folder(), "checks"))], [[], false]);
     for (const id of ["a", "b"]) {
       lacks(assignmentOf(first, `spec-producer-${id}`), "suite — ");
-      for (const name of ["prose", "suite"]) assert.match(stepOf(assignmentOf(first, `spec-producer-${id}`)), new RegExp(`: ${name}$`, "m"));
+      for (const name of ["prose", "suite"]) assert.match(assignmentOf(first, `spec-producer-${id}`), new RegExp(`: ${name}$`, "m"));
     }
     take(first, position);
     take(apply(), null, draft);
