@@ -2090,11 +2090,11 @@ async function cmdLand(args) {
 const bringsReview = (changed) => [...changed].some((rel) => reviewerThreadOf(rel)?.review);
 
 // The commit the pipeline branch would reach with what the turn of `role` brings, `bring`, certified: its artifact at
-// `read`, the commit its turn read, left out when `read` is null; and each approval it brings at the review head its reviewer read, with the pipeline
-// commit that holds it as its approved commit and `givers(thread)` as the members who gave it. An approval whose review
-// head does not resolve, whose code there is not that commit's, or whose givers are not known lands uncertified, any
-// certification its path held removed, as is that of a review thread the turn brings open or withdrawn. `where` names
-// the turn in messages.
+// `read`, the commit its turn read, left out when `read` is null; and each approval it brings at the review head its
+// reviewer read, with the pipeline commit that holds it as its approved commit and `givers(thread)` as the members who
+// gave it. An approval whose review head does not resolve, whose code there is not that commit's, or whose givers are
+// not known lands uncertified, any certification its path held removed, as is that of a review thread the turn brings
+// open or withdrawn. `where` names the turn in messages.
 async function certifiedLanding(ctx, { role, where, bring, read, givers }) {
   const { root, folder, pipelinesRoot } = ctx;
   const { pipeline, state, rejected } = await landingOf(ctx, bring);
