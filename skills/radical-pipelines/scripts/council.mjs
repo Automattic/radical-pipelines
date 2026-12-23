@@ -130,9 +130,9 @@
 //   COUNCIL_COMMANDS, by name, `council post` and `council ready`, each { usage, options, run } as rp.mjs's COMMANDS holds them.
 //   `run(args, publishable)` takes parseArgs's result, with `step`, a value, and `open`, a flag, beside `_`, `role` and `body`.
 //   It records the seat's one answer, prints a line, and may return a promise.
-//     publishable(round, draft)   for the secretary's post without --open: builds the publication of the draft folder `draft`
-//                             of `round` (§ readRound) without moving any branch, and returns null, or the reason it cannot
-//                             be made, naming files by their path in the draft folder. `draft` also holds `map.md`, which is
+//     publishable(folder, draft)   for the secretary's post without --open: builds the publication of the draft folder
+//                             `draft` of the round at `folder` without moving any branch, and returns null, or the reason
+//                             it cannot be made, naming files by their path in the draft folder. `draft` also holds `map.md`, which is
 //                             not published. What no correction of the draft mends, as a round that is over, it throws as
 //                             RpError. May return a promise.
 //
@@ -504,7 +504,7 @@ async function freeze({ folder, round, n, seat }, command, accept) {
   const copying = (action) => { try { action(); } catch (error) { if (error instanceof RpError) throw error; fail(`cannot copy ${draft} to ${posted}: ${error.message}`); } };
   try {
     copying(() => { mkdirSync(dirname(posted), { recursive: true }); copyWhole(draft, scratch); copyWhole(map, join(scratch, "map.md")); });
-    await accept(round, scratch);
+    await accept(scratch);
     if (answerOf(folder, n, seat)) answered(command, n);
     const digest = digestOf(scratch);
     copying(() => { rmSync(posted, { recursive: true, force: true }); renameSync(scratch, posted); });
@@ -519,8 +519,8 @@ async function cmdPost(args, publishable) {
   if (turn.step.kind === "Position") requireChecks(turn, command, OUTCOMES, "run in your worktree");
   const message = messageOf(args, command);
   if (!drafts(turn.step)) return record(turn, command, "post", message);
-  const digest = await freeze(turn, command, async (round, draft) => {
-    const reason = args.open ? null : await publishable(round, draft);
+  const digest = await freeze(turn, command, async (draft) => {
+    const reason = args.open ? null : await publishable(turn.folder, draft);
     if (reason) wrong(command, `the draft cannot be published: ${reason}`, `correct it in ${pathsOf(turn.folder).draft}, and run the command again`);
   });
   record(turn, command, `${args.open ? "open" : "post"} ${digest}`, message);

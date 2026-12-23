@@ -501,12 +501,12 @@ describe("the secretary's post", () => {
 
   it("is refused, writing nothing, when the draft cannot be published, and is accepted once corrected", async () => {
     const folder = drafting(), given = [];
-    const publishable = async (data, draft) => {
-      given.push([data, snapshot(draft)]);
+    const publishable = async (council, draft) => {
+      given.push([council, snapshot(draft)]);
       return /^open spec/.test(readFileSync(join(draft, "messages/1.md"), "utf8")) ? "messages/1.md: a spec-producer opens no thread about spec" : null;
     };
     await refused(folder, /council post: the draft cannot be published: messages\/1\.md: a spec-producer opens no thread about spec\ncorrect it in .*\/draft, and run/, () => post(folder, secretary, 2, { publishable }));
-    assert.deepEqual(given, [[readRound(folder), COPY]]);
+    assert.deepEqual(given, [[folder, COPY]]);
     assert.deepEqual(next(folder), wake(folder, 2, "Merge", ["secretary"]));
     writeFileSync(join(pathsOf(folder).draft, "messages/1.md"), "escalate intent\n\nA question.\n");
     assert.deepEqual(await post(folder, secretary, 2, { publishable }), { stdout: "step 2 answered: end your turn\n" });

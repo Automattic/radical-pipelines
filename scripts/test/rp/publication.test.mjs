@@ -128,17 +128,20 @@ describe("what a council publishes", () => {
     assert.deepEqual(refs(), before);
   });
 
-  // How a round ends behind a secretary still at work on it.
+  // How a round ends behind a secretary still at work on it: the pipeline, its role, and what ends the round.
+  const another = (role) => () => { configure({ councils: { ...COUNCILS, [role]: [member("a"), member("c")] } }); commitAll("another member"); apply(); };
   const endings = {
-    "another round opened with other members": () => { configure({ councils: { ...COUNCILS, "design-doc-producer": [member("a"), member("c")] } }); commitAll("another member"); apply(); },
-    "no round is open": () => writeFileSync(turnRecord(), JSON.stringify({ ...record(), round: null })),
+    "another round opened with other members": [design, "design-doc-producer", another("design-doc-producer")],
+    "another round of a review opened on the same review head": [review, "reviewer", another("reviewer")],
+    "no round is open": [design, "design-doc-producer", () => writeFileSync(turnRecord(), JSON.stringify({ ...record(), round: null }))],
   };
-  for (const [what, end] of Object.entries(endings))
+  for (const [what, [open, role, end]] of Object.entries(endings))
     it(`is asked no correction once its round is over: ${what}`, () => {
-      design();
-      const lines = toMerge("design-doc-producer"), posts = commandOf(lines, "design-doc-producer-secretary");
+      open();
+      const lines = toMerge(role), posts = commandOf(lines, `${role}-secretary`), opened = JSON.parse(readFileSync(join(posts.folder, "round.json"), "utf8")).commit;
       end();
-      draftIn(posts.folder, { ...COMMIT, [`files/${DESIGN}`]: "# Design doc\n" });
+      if (role === "reviewer") assert.equal(JSON.parse(readFileSync(join(councilFolder(role, 2), "round.json"), "utf8")).commit, opened);
+      draftIn(posts.folder, { ...COMMIT, ...(role === "reviewer" ? { "messages/1.md": "open implementation\nFinding 1.\n" } : { [`files/${DESIGN}`]: "# Design doc\n" }) });
       const out = say("The draft.\n", "council", "post", posts.folder, "--role", posts.role, "--step", String(posts.step), "--body", "-");
       assert.deepEqual([out.status, out.stderr], [1, "rp: council post: its round is over\nend your turn\n"]);
       assert.equal(existsSync(join(posts.folder, "drafts/1")), false);

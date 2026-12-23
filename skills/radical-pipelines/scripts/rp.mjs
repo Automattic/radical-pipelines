@@ -2168,11 +2168,11 @@ async function landRound(ctx, role) {
 }
 // What `council post` runs on a draft its secretary posts to be confirmed (council.mjs § COMMANDS): it builds the
 // publication as the landing would on the pipeline the round opened on, moves no branch, and returns why it cannot be
-// made, or null.
-async function publishable(round, path) {
-  const command = "council post", { root, rel } = locate(round.pipeline), { folder } = pipelineFolder(rel, command);
+// made, or null. `council` is the folder of the round it is posted in.
+async function publishable(council, path) {
+  const command = "council post", round = readRound(council), { root, rel } = locate(round.pipeline), { folder } = pipelineFolder(rel, command);
   const { round: open } = recordOf(root, pipelineBranchOf(root, command), folder, command), role = roleNamed(round.role);
-  if (open?.role !== role.name || readRound(open.folder)?.commit !== round.commit) wrong(command, "its round is over", "end your turn");
+  if (open?.folder !== realOf(council).real) wrong(command, "its round is over", "end your turn");
   try {
     const ctx = { root, folder }, bring = await publicationOf(ctx, role, draftOf(role, path, round.frontier), { tip: open.tip, commit: round.commit });
     const { rejected } = await landingOf(ctx, bring);
