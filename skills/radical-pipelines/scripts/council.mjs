@@ -41,8 +41,8 @@
 //       unanswered            by seat, how many turns in a row it ended without answering this step; a seat with none is absent
 //       checks                the folders of the check records its runner answers for, new or reused, absolute paths
 //   answers/<step>/<seat>   the commands. A first line `post`, `open` (a secretary's post with --open), `confirm`, or
-//                         `redraft`, then a post's message. A secretary's `post` or `open` is followed, after a space, by
-//                         the digest (§ digestOf) of the copy it made in `drafts/`.
+//                         `redraft`, whichever its step takes (§ takenBy), then a post's message. A secretary's `post` or
+//                         `open` is followed, after a space, by the digest (§ digestOf) of the copy it made in `drafts/`.
 //   thread.md             applyStep. Every answer of the finished steps, in order, written whole from answers/ each time.
 //   members/<id>/         the member: its position, its evidence, its scratch. Never read here.
 //   draft/                the secretary's working draft: `commit.md`, `files/`, `messages/`.
@@ -317,18 +317,24 @@ export function readRound(folder) {
 }
 const writeRound = (folder, round) => writeWhole(roundPath(folder), (scratch) => writeFileSync(scratch, jsonText(round)));
 
-// A seat's answer to step `n`, or null: how it answered, the digest of the draft it posted, and its message.
+// The kinds of answer step `n` takes: those its seats' commands give, and the only ones read back.
+function takenBy(folder, round, n) {
+  const step = round.steps[n - 1];
+  if (drafts(step)) return ["post", "open"];
+  return step.kind === "Position" ? ["post"] : ["post", canConfirm(folder, round, n) ? "confirm" : "redraft"];
+}
+// A seat's answer to step `n`: how it answered, the digest of the draft it posted, and its message. In the last step alone
+// it may be missing, null.
 const answerPath = (folder, n, seat) => join(folder, "answers", String(n), seat);
-function answerOf(folder, n, seat) {
+function answerOf(folder, round, n, seat) {
   const path = answerPath(folder, n, seat), text = textOf(path);
-  if (text === null) return null;
-  const [first] = text.split("\n", 1), [kind, digest] = first.split(" ");
-  if (!["post", "open", "confirm", "redraft"].includes(kind) || (digest !== undefined && !isDigest(digest))) fail(`${path}: its first line must be post, open, confirm, or redraft, and after a posted draft's, the digest of its copy`);
+  if (text === null) return n < round.steps.length ? fail(`cannot read ${path}: missing, and step ${n} is over`) : null;
+  const [first] = text.split("\n", 1), [kind, digest] = first.split(" "), taken = takenBy(folder, round, n);
+  if (!taken.includes(kind) || (digest !== undefined && !isDigest(digest))) fail(`${path}: its first line must be ${taken.join(" or ")}, as step ${n} takes, and after a posted draft's, the digest of its copy`);
   return { kind, digest, message: text.slice(first.length + 1) };
 }
-// Each step's answers, in the order of its seats; in the last step alone one may be missing, null.
-const answersOf = (folder, { steps }) => steps.map((step, i) => step.seats.map((seat) =>
-  answerOf(folder, i + 1, seat) ?? (i + 1 < steps.length ? fail(`cannot read ${answerPath(folder, i + 1, seat)}: missing, and step ${i + 1} is over`) : null)));
+// Each step's answers, in the order of its seats.
+const answersOf = (folder, round) => round.steps.map((step, i) => step.seats.map((seat) => answerOf(folder, round, i + 1, seat)));
 
 // The thread: every answer of the finished steps, in order, one without a message by what it says.
 const SAYS = { confirm: "confirms the draft", redraft: "asks for the next draft" };
@@ -349,18 +355,18 @@ function threadOf(folder, round) {
 export const firstStep = (role, members) => ({ action: "wake", step: 1, kind: "Position", seats: seatsOf(role, members, "Position"), draft: null });
 
 // How the draft that step `n` is the first to answer was posted, `post` or `open`; null for a step that is no such one.
-function newDraftOf(folder, { steps }, n) {
-  const before = steps[n - 2];
-  return steps[n - 1].kind === "Respond" && drafts(before) ? answerOf(folder, n - 1, before.seats[0]).kind : null;
+function newDraftOf(folder, round, n) {
+  const before = round.steps[n - 2];
+  return round.steps[n - 1].kind === "Respond" && drafts(before) ? answerOf(folder, round, n - 1, before.seats[0]).kind : null;
 }
 export const newDraft = (folder, n) => newDraftOf(folder, readRound(folder), n);
 // Whether step `n` confirms the draft when every member does: the first on a draft posted without --open.
 const canConfirm = (folder, round, n) => newDraftOf(folder, round, n) === "post";
 
 // What is wrong with the copy the round's last post made, or null while it gives the digest that post recorded.
-function draftFault(folder, { steps }) {
-  const at = steps.findLastIndex(drafts), [seat] = steps[at].seats, path = postedDraft(folder, steps.filter(drafts).length);
-  return digestOf(path) === answerOf(folder, at + 1, seat).digest ? null : `${path} is gone or no longer what ${seat} posted`;
+function draftFault(folder, round) {
+  const { steps } = round, at = steps.findLastIndex(drafts), [seat] = steps[at].seats, path = postedDraft(folder, steps.filter(drafts).length);
+  return digestOf(path) === answerOf(folder, round, at + 1, seat).digest ? null : `${path} is gone or no longer what ${seat} posted`;
 }
 export function requirePosted(folder, round, stop = fail) {
   const fault = draftFault(folder, round);
@@ -468,7 +474,7 @@ export function endTurn(folder, seat) {
   const round = readRound(folder), last = round?.steps.at(-1);
   if (!last?.woken.includes(seat)) return;
   last.woken = last.woken.filter((each) => each !== seat);
-  if (!answerOf(folder, round.steps.length, seat)) last.unanswered[seat] = (last.unanswered[seat] ?? 0) + 1;
+  if (!answerOf(folder, round, round.steps.length, seat)) last.unanswered[seat] = (last.unanswered[seat] ?? 0) + 1;
   writeRound(folder, round);
 }
 
@@ -485,7 +491,7 @@ export function continueRound(folder) {
 
 // Refuses a second answer to a step, saying what the recorded one does.
 function requireUnanswered({ folder, round, n, step, seat }, command) {
-  const answer = answerOf(folder, n, seat);
+  const answer = answerOf(folder, round, n, seat);
   if (!answer) return;
   const does = SAYS[answer.kind] ?? (step.kind === "Respond" ? `is a message: it does not ${canConfirm(folder, round, n) ? "confirm the draft" : "ask for the next draft"}` : "is a message");
   wrong(command, `step ${n} takes one answer, and yours ${does}. This command recorded nothing`, "end your turn");
@@ -551,7 +557,7 @@ async function freeze(turn, command, accept) {
 
 async function cmdPost(args, publishable) {
   const command = "council post", turn = turnOf(args, command);
-  if (args.open && !drafts(turn.step)) wrong(command, "--open is the secretary's, for a draft that holds an open block", "run the command again without --open");
+  if (args.open && !takenBy(turn.folder, turn.round, turn.n).includes("open")) wrong(command, "--open is the secretary's, for a draft that holds an open block", "run the command again without --open");
   // A review's checks are assigned in its Position alone, whatever their outcome the members' to judge.
   if (turn.step.kind === "Position") requireChecks(turn, command, OUTCOMES, "run in your worktree");
   const message = messageOf(args, command);
@@ -567,10 +573,10 @@ async function cmdPost(args, publishable) {
 // The turn of a member that answers a draft without a message: with `council confirm` in a step that can confirm it, and
 // with `council redraft` in any other Respond step.
 function agreeingTurnOf(args, command) {
-  const turn = turnOf(args, command), { folder, round, n, step } = turn, confirms = command === "council confirm";
+  const turn = turnOf(args, command), { folder, round, n, step } = turn, taken = takenBy(folder, round, n);
+  if (taken.includes(command.slice("council ".length))) return turn;
   if (step.kind !== "Respond") wrong(command, `${step.kind} is answered with a message`, `run node rp.mjs ${COUNCIL_COMMANDS["council post"].usage}`);
-  if (confirms === canConfirm(folder, round, n)) return turn;
-  return confirms ? wrong(command, "this draft cannot be confirmed", "run council redraft once the thread holds every change you want, or post what it still lacks")
+  return taken.includes("redraft") ? wrong(command, "this draft cannot be confirmed", "run council redraft once the thread holds every change you want, or post what it still lacks")
     : wrong(command, "this draft can be confirmed", "in this step, confirm the draft as written or post the changes you want");
 }
 function cmdConfirm(args) {

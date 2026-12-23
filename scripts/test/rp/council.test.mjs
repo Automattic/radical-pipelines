@@ -200,8 +200,31 @@ describe("what comes next in a round", () => {
     writeFileSync(path, good);
     for (const first of ["maybe", "ready", "post 7", "post it"]) {
       put(join(folder, "answers/1", `${SPEC}-a`), `${first}\nA message.\n`);
-      assert.throws(() => next(folder), /answers\/1\/spec-producer-a: its first line must be post, open, confirm, or redraft/, first);
+      assert.throws(() => next(folder), /answers\/1\/spec-producer-a: its first line must be post/, first);
     }
+  });
+
+  it("stops on an answer its step does not take, naming its file, wherever the step is, as the commands refuse to give it", async () => {
+    const settled = [POSITIONS, ["Merge", "open"], ["Respond", AGREED], ["Settle", "Draft."], ["Respond", AGREED]], revised = [POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", AGREED]];
+    const commands = { post, open: (...args) => post(...args, { open: true }), confirm, redraft };
+    // The kinds of answer each step of the two rounds takes.
+    const cases = [[settled, [["post"], ["post", "open"], ["post", "redraft"], ["post", "open"], ["post", "confirm"]]], [revised, [["post"], ["post", "open"], ["post", "confirm"], ["post", "redraft"]]]];
+    let n = 0;
+    for (const [steps, taken] of cases)
+      for (const [i, takes] of taken.entries())
+        for (const [kind, give] of Object.entries(commands)) {
+          const [name] = steps[i], [seat] = seats(DRAFTING.includes(name) ? "secretary" : "a"), what = `${kind} in step ${i + 1}, ${name}`;
+          const asked = round([...steps.slice(0, i), [name]], { n: ++n });
+          for (const path of ["draft/commit.md", "map.md"]) put(join(asked, path), "x\n");
+          assert.equal("stdout" in await give(asked, seat, i + 1), takes.includes(kind), what);
+          if (takes.includes(kind)) continue;
+          const folder = round(steps, { n: ++n }), path = join(folder, "answers", String(i + 1), seat);
+          writeFileSync(path, readFileSync(path, "utf8").replace(/^\w+/, kind));
+          const before = snapshot(folder);
+          for (const action of [() => next(folder), () => applyStep(folder, { action: "stalled" }), () => continueRound(folder)])
+            assert.throws(action, (error) => error instanceof RpError && error.message.startsWith(`${path}: its first line must be ${takes.join(" or ")}`), what);
+          assert.deepEqual(snapshot(folder), before);
+        }
   });
 
   it("stops on a step that is over without one of its answers, whichever it is, and writes no thread without it", () => {
