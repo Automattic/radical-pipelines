@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import {
-  COUNCIL_COMMANDS, RpError, applyStep, confirming, continueRound, digestOf, earlierRounds, endTurn, firstStep, newRoundFolder, nextStep, openRound, pathsOf, readRound,
+  COUNCIL_COMMANDS, RpError, applyStep, continueRound, digestOf, earlierRounds, endTurn, firstStep, newDraft, newRoundFolder, nextStep, openRound, pathsOf, readRound,
 } from "../../../skills/radical-pipelines/scripts/council.mjs";
 
 const SCRIPT = new URL("../../../skills/radical-pipelines/scripts/council.mjs", import.meta.url).href;
@@ -31,10 +31,12 @@ function snapshot(folder) {
 }
 
 // A round built directly in its council folder. `steps` are `[kind, answers, fields]`: `answers` by member id, or the
-// secretary's alone, each `ready`, `open`, or a message; a seat without one has not answered. `fields` are over the
-// step's own in round.json. Each draft the secretary posted holds one file, or `fields.files`.
+// secretary's alone, each a message, `open`, or null, a member's without a message; a seat without one has not answered.
+// `fields` are over the step's own in round.json. Each draft the secretary posted holds one file, or `fields.files`.
 function round(steps, { role = SPEC, members = ["a", "b"], n = 1, commit = C1 } = {}) {
   const folder = join(rounds, String(n)), recorded = [];
+  // What a member answers step `i` with when it has no message.
+  const agrees = (i) => DRAFTING.includes(steps[i - 1]?.[0]) && steps[i - 1][1] !== "open" ? "confirm" : "redraft";
   let drafts = 0;
   for (const [i, [kind, answers = {}, { files = { "1-spec/spec.md": "# Spec\n" }, ...fields } = {}]] of steps.entries()) {
     const drafting = DRAFTING.includes(kind), given = drafting ? (Object.keys(answers).length ? { secretary: answers } : {}) : answers;
@@ -45,17 +47,17 @@ function round(steps, { role = SPEC, members = ["a", "b"], n = 1, commit = C1 } 
       for (const [path, contents] of Object.entries(files)) put(join(draft, "files", path), contents);
       posted = ` ${digestOf(draft)}`;
     }
-    for (const [id, answer] of Object.entries(given)) put(join(folder, "answers", String(i + 1), `${role}-${id}`), answer === "ready" ? "ready\n" : answer === "open" ? `open${posted}\nWith OPEN-1.\n` : `post${posted}\n${answer}\n`);
+    for (const [id, answer] of Object.entries(given)) put(join(folder, "answers", String(i + 1), `${role}-${id}`), answer === null ? `${agrees(i)}\n` : answer === "open" ? `open${posted}\nWith OPEN-1.\n` : `post${posted}\n${answer}\n`);
     recorded.push({ kind, seats: (drafting ? ["secretary"] : members).map((id) => `${role}-${id}`), woken: [], unanswered: {}, checks: [], ...fields });
   }
   put(join(folder, "round.json"), JSON.stringify({ role, pipeline: "/repo/.pipelines/demo", commit, members, frontier: { action: "produce", target: "spec" }, steps: recorded }));
   return folder;
 }
 const POSITIONS = ["Position", { a: "Position of a.", b: "Position of b." }], MERGED = ["Merge", "Draft."];
-const READY = { a: "ready", b: "ready" }, OBJECTION = { a: "An objection.", b: "ready" };
+const AGREED = { a: null, b: null }, OBJECTION = { a: "An objection.", b: null };
 const times = (n, step) => Array.from({ length: n }, () => step);
 // The steps up to a draft posted as the round's `n`th, each earlier one objected to and revised.
-const upToDraft = (n, posted = "Draft.") => [POSITIONS, ...times(n - 1).flatMap((_, i) => [[i ? "Revise" : "Merge", "Draft."], ["Respond", OBJECTION], ["Respond", READY]]), [n > 1 ? "Revise" : "Merge", posted]];
+const upToDraft = (n, posted = "Draft.") => [POSITIONS, ...times(n - 1).flatMap((_, i) => [[i ? "Revise" : "Merge", "Draft."], ["Respond", OBJECTION], ["Respond", AGREED]]), [n > 1 ? "Revise" : "Merge", posted]];
 const next = (folder, members = ["a", "b"]) => nextStep(folder, members);
 const seats = (...ids) => ids.map((id) => `${SPEC}-${id}`);
 const wake = (folder, step, kind, ids, draft) => ({ action: "wake", step, kind, seats: seats(...ids), draft: draft ? join(folder, "drafts", String(draft)) : null });
@@ -73,7 +75,8 @@ async function command(name, folder, seat, step, { message = "A message.", publi
   return { stdout };
 }
 const post = (...args) => command("council post", ...args);
-const ready = (...args) => command("council ready", ...args);
+const confirm = (...args) => command("council confirm", ...args);
+const redraft = (...args) => command("council redraft", ...args);
 // Asserts that a command is refused with `reason` and changes no file of the folder.
 async function refused(folder, reason, run) {
   const before = snapshot(folder), { refused: message } = await run();
@@ -108,30 +111,30 @@ describe("what comes next in a round", () => {
     "the positions are merged": [[POSITIONS], to(2, "Merge", ["secretary"])],
     "a merge without its post wakes the secretary": [[POSITIONS, ["Merge"]], to(2, "Merge", ["secretary"])],
     "a draft is answered by every member": [[POSITIONS, MERGED], to(3, "Respond", ["a", "b"], 1)],
-    "a response some gave wakes the others, whatever was answered": [[POSITIONS, MERGED, ["Respond", { b: "ready" }]], to(3, "Respond", ["a"], 1)],
-    "every member ready on a draft nobody posted about confirms it": [[POSITIONS, MERGED, ["Respond", READY]], land(1)],
-    "a message cancels the ready of the same step": [[POSITIONS, MERGED, ["Respond", OBJECTION]], to(4, "Respond", ["a", "b"], 1)],
-    "every member ready after a message revises the draft": [[POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", READY]], to(5, "Revise", ["secretary"], 1)],
-    "a revision without its post keeps the draft it revises": [[POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", READY], ["Revise"]], to(5, "Revise", ["secretary"], 1)],
+    "a response some gave wakes the others, whatever was answered": [[POSITIONS, MERGED, ["Respond", { b: null }]], to(3, "Respond", ["a"], 1)],
+    "a draft every member confirms is published": [[POSITIONS, MERGED, ["Respond", AGREED]], land(1)],
+    "a message about a draft keeps it from being confirmed in the same step": [[POSITIONS, MERGED, ["Respond", OBJECTION]], to(4, "Respond", ["a", "b"], 1)],
+    "every member asking for the next draft after a message revises it": [[POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", AGREED]], to(5, "Revise", ["secretary"], 1)],
+    "a revision without its post keeps the draft it revises": [[POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", AGREED], ["Revise"]], to(5, "Revise", ["secretary"], 1)],
     "a revised draft is answered again": [upToDraft(2), to(6, "Respond", ["a", "b"], 2)],
-    "a revised draft is confirmed as the first": [[...upToDraft(2), ["Respond", READY]], land(2)],
-    "a draft with open blocks every member is ready on is settled": [[POSITIONS, ["Merge", "open"], ["Respond", READY]], to(4, "Settle", ["secretary"], 1)],
+    "a revised draft is confirmed as the first": [[...upToDraft(2), ["Respond", AGREED]], land(2)],
+    "a draft with open blocks nobody posts about is settled": [[POSITIONS, ["Merge", "open"], ["Respond", AGREED]], to(4, "Settle", ["secretary"], 1)],
     "a draft with open blocks is talked about as any other": [[POSITIONS, ["Merge", "open"], ["Respond", OBJECTION]], to(4, "Respond", ["a", "b"], 1)],
-    "a draft with open blocks is revised after messages as any other": [[POSITIONS, ["Merge", "open"], ["Respond", OBJECTION], ["Respond", READY]], to(5, "Revise", ["secretary"], 1)],
-    "a settled draft is answered": [[POSITIONS, ["Merge", "open"], ["Respond", READY], ["Settle", "Draft."]], to(5, "Respond", ["a", "b"], 2)],
-    "a settled draft is confirmed as any other": [[POSITIONS, ["Merge", "open"], ["Respond", READY], ["Settle", "Draft."], ["Respond", READY]], land(2)],
+    "a draft with open blocks is revised after messages as any other": [[POSITIONS, ["Merge", "open"], ["Respond", OBJECTION], ["Respond", AGREED]], to(5, "Revise", ["secretary"], 1)],
+    "a settled draft is answered": [[POSITIONS, ["Merge", "open"], ["Respond", AGREED], ["Settle", "Draft."]], to(5, "Respond", ["a", "b"], 2)],
+    "a settled draft is confirmed as any other": [[POSITIONS, ["Merge", "open"], ["Respond", AGREED], ["Settle", "Draft."], ["Respond", AGREED]], land(2)],
     "eight responses with messages are followed by a ninth": [[POSITIONS, MERGED, ...times(8, ["Respond", OBJECTION])], to(11, "Respond", ["a", "b"], 1)],
-    "eight responses, the last all ready, are followed by a revision": [[POSITIONS, MERGED, ...times(7, ["Respond", OBJECTION]), ["Respond", READY]], to(11, "Revise", ["secretary"], 1)],
+    "eight responses, the last without a message, are followed by a revision": [[POSITIONS, MERGED, ...times(7, ["Respond", OBJECTION]), ["Respond", AGREED]], to(11, "Revise", ["secretary"], 1)],
     "nine responses with messages are settled": [[POSITIONS, MERGED, ...times(9, ["Respond", OBJECTION])], to(12, "Settle", ["secretary"], 1)],
-    "nine responses, the last all ready, are settled": [[POSITIONS, MERGED, ...times(8, ["Respond", OBJECTION]), ["Respond", READY]], to(12, "Settle", ["secretary"], 1)],
+    "nine responses, the last without a message, are settled": [[POSITIONS, MERGED, ...times(8, ["Respond", OBJECTION]), ["Respond", AGREED]], to(12, "Settle", ["secretary"], 1)],
     "the responses are counted on each draft": [[...upToDraft(2), ...times(8, ["Respond", OBJECTION])], to(14, "Respond", ["a", "b"], 2)],
-    "an eighth draft is written": [[...upToDraft(7), ["Respond", OBJECTION], ["Respond", READY]], to(23, "Revise", ["secretary"], 7)],
-    "an eighth draft can be confirmed": [[...upToDraft(8), ["Respond", READY]], land(8)],
+    "an eighth draft is written": [[...upToDraft(7), ["Respond", OBJECTION], ["Respond", AGREED]], to(23, "Revise", ["secretary"], 7)],
+    "an eighth draft can be confirmed": [[...upToDraft(8), ["Respond", AGREED]], land(8)],
     "a seventh draft can still be talked about": [[...upToDraft(7), ["Respond", OBJECTION]], to(22, "Respond", ["a", "b"], 7)],
     "an eighth draft waits for every member's first response": [[...upToDraft(8), ["Respond", { a: "An objection." }]], to(24, "Respond", ["b"], 8)],
     "an eighth draft stalls at the first message about it, which no response can undo": [[...upToDraft(8), ["Respond", OBJECTION]], drafts8],
     "an eighth draft stalls at a message from every member": [[...upToDraft(8), ["Respond", { a: "An objection.", b: "Another." }]], drafts8],
-    "an eighth draft with open blocks every member is ready on stalls": [[...upToDraft(8, "open"), ["Respond", READY]], drafts8],
+    "an eighth draft with open blocks nobody posts about stalls": [[...upToDraft(8, "open"), ["Respond", AGREED]], drafts8],
     "two turns without an answer wake the seat again": [[["Position", { a: "Position of a." }, { unanswered: { [`${SPEC}-b`]: 2 } }]], to(1, "Position", ["b"])],
     "three turns without an answer stall the round, naming the seat": [[["Position", {}, { unanswered: { [`${SPEC}-b`]: 3 } }]], () => ({ action: "stalled", reason: `${SPEC}-b ended three turns without answering` })],
     "a secretary that ends three turns without its post stalls the round": [[POSITIONS, ["Merge", {}, { unanswered: { [`${SPEC}-secretary`]: 3 } }]], () => ({ action: "stalled", reason: `${SPEC}-secretary ended three turns without answering` })],
@@ -144,23 +147,23 @@ describe("what comes next in a round", () => {
       assert.deepEqual(snapshot(folder), before);
     });
 
-  it("confirms a draft in the first response to it alone, unless it was posted with open blocks", () => {
-    const all = [POSITIONS, ["Merge", "open"], ["Respond", READY], ["Settle", "Draft."], ["Respond", OBJECTION], ["Respond", READY], ["Revise", "Draft."], ["Respond", READY]];
-    const folder = round(all), confirms = all.map((_, i) => confirming(folder, i + 1));
-    assert.deepEqual(confirms, [false, false, false, false, true, false, false, true]);
+  it("tells the first response to a draft from the others, by how it was posted", () => {
+    const all = [POSITIONS, ["Merge", "open"], ["Respond", AGREED], ["Settle", "Draft."], ["Respond", OBJECTION], ["Respond", AGREED], ["Revise", "Draft."], ["Respond", AGREED]];
+    const folder = round(all), posted = all.map((_, i) => newDraft(folder, i + 1));
+    assert.deepEqual(posted, [null, null, "open", null, "post", null, null, "post"]);
     // What a member is told of its step holds before anyone has answered it.
-    for (const [i, [kind]] of all.entries()) assert.equal(confirming(round([...all.slice(0, i), [kind]], { n: i + 2 }), i + 1), confirms[i], `step ${i + 1}`);
+    for (const [i, [kind]] of all.entries()) assert.equal(newDraft(round([...all.slice(0, i), [kind]], { n: i + 2 }), i + 1), posted[i], `step ${i + 1}`);
   });
 
-  it("wakes every member of a larger council, and needs each one's ready", () => {
-    const members = ["c", "a", "b"], all = { c: "ready", a: "ready", b: "ready" }, positions = ["Position", { c: "C.", a: "A.", b: "B." }];
-    assert.deepEqual(next(round([positions, MERGED, ["Respond", { c: "ready", b: "ready" }]], { members }), members).seats, seats("a"));
+  it("wakes every member of a larger council, and needs each one to confirm", () => {
+    const members = ["c", "a", "b"], all = { c: null, a: null, b: null }, positions = ["Position", { c: "C.", a: "A.", b: "B." }];
+    assert.deepEqual(next(round([positions, MERGED, ["Respond", { c: null, b: null }]], { members }), members).seats, seats("a"));
     assert.equal(next(round([positions, MERGED, ["Respond", all]], { members, n: 2 }), members).action, "land");
     assert.deepEqual(next(round([positions, MERGED, ["Respond", { ...all, b: "No." }]], { members, n: 3 }), members).seats, seats("c", "a", "b"));
   });
 
   it("is over once the configured members are not the round's, in order, before any answer, after some, and after all", () => {
-    const answers = [{}, { a: "An objection." }, OBJECTION, READY];
+    const answers = [{}, { a: "An objection." }, OBJECTION, AGREED];
     for (const [i, given] of answers.entries()) {
       const folder = round([POSITIONS, MERGED, ["Respond", given]], { n: i + 1 }), before = snapshot(folder);
       for (const members of [["b"], ["a"], ["b", "a"], ["a", "b", "c"], ["c", "d"]]) assert.deepEqual(next(folder, members), { action: "over" });
@@ -195,14 +198,14 @@ describe("what comes next in a round", () => {
     rmSync(path);
     assert.throws(() => next(folder), /cannot read .*round\.json: missing/);
     writeFileSync(path, good);
-    for (const first of ["maybe", "post 7", "post it"]) {
+    for (const first of ["maybe", "ready", "post 7", "post it"]) {
       put(join(folder, "answers/1", `${SPEC}-a`), `${first}\nA message.\n`);
-      assert.throws(() => next(folder), /answers\/1\/spec-producer-a: its first line must be post, open, or ready/, first);
+      assert.throws(() => next(folder), /answers\/1\/spec-producer-a: its first line must be post, open, confirm, or redraft/, first);
     }
   });
 
   it("stops on a step that is over without one of its answers, whichever it is, and writes no thread without it", () => {
-    const steps = [POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", READY]];
+    const steps = [POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", AGREED]];
     for (const answer of [`1/${SPEC}-a`, `1/${SPEC}-b`, `2/${SPEC}-secretary`, `3/${SPEC}-b`]) {
       rmSync(rounds, { recursive: true, force: true });
       const folder = round(steps), path = join(folder, "answers", answer);
@@ -216,7 +219,7 @@ describe("what comes next in a round", () => {
       assert.equal(readFileSync(join(folder, "thread.md"), "utf8"), thread);
     }
     // In the last step, whose seats still answer, it only wakes the seat.
-    const folder = round([...steps.slice(0, 3), ["Respond", { a: "ready" }]], { n: 2 });
+    const folder = round([...steps.slice(0, 3), ["Respond", { a: null }]], { n: 2 });
     assert.deepEqual(next(folder), wake(folder, 4, "Respond", ["b"], 1));
   });
 });
@@ -253,7 +256,7 @@ describe("opening and applying", () => {
   });
 
   it("opens each new step, marks the seats it wakes, and changes nothing more when applied again", () => {
-    for (const [i, steps] of [[], [POSITIONS], [POSITIONS, MERGED], [POSITIONS, MERGED, ["Respond", OBJECTION]], [POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", READY]]].entries()) {
+    for (const [i, steps] of [[], [POSITIONS], [POSITIONS, MERGED], [POSITIONS, MERGED, ["Respond", OBJECTION]], [POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", AGREED]]].entries()) {
       const folder = round(steps, { n: i + 1 }), planned = next(folder);
       applyStep(folder, planned);
       const { steps: recorded } = readRound(folder), before = snapshot(folder);
@@ -272,17 +275,17 @@ describe("opening and applying", () => {
   });
 
   it("writes every finished step's answers in order, and none of a step still open", () => {
-    const folder = round([POSITIONS, ["Merge", "open"], ["Respond", { a: "An objection.\n\n## With a heading", b: "ready" }], ["Respond", { a: "Unseen." }]]);
+    const folder = round([POSITIONS, ["Merge", "open"], ["Respond", { a: "An objection.\n\n## With a heading", b: null }], ["Respond", { a: "Unseen." }]]);
     applyStep(folder, next(folder));
     assert.equal(readFileSync(pathsOf(folder).thread, "utf8"), [
       "# Step 1: Position\n", "## Step 1, a\n\nPosition of a.\n", "## Step 1, b\n\nPosition of b.\n",
       "# Step 2: Merge\n", "## Step 2, secretary: draft 1, with open blocks\n\nWith OPEN-1.\n",
-      "# Step 3: Respond\n", "## Step 3, a\n\nAn objection.\n\n## With a heading\n", "## Step 3, b: ready\n",
+      "# Step 3: Respond\n", "## Step 3, a\n\nAn objection.\n\n## With a heading\n", "## Step 3, b: asks for the next draft\n",
     ].join("\n"));
   });
 
   it("writes the thread whole again whatever it held, also when the round lands or stalls", () => {
-    for (const [i, steps] of [[POSITIONS, MERGED, ["Respond", READY]], [...upToDraft(8, "open"), ["Respond", READY]], [POSITIONS, ["Merge", {}, { unanswered: { [`${SPEC}-secretary`]: 3 } }]]].entries()) {
+    for (const [i, steps] of [[POSITIONS, MERGED, ["Respond", AGREED]], [...upToDraft(8, "open"), ["Respond", AGREED]], [POSITIONS, ["Merge", {}, { unanswered: { [`${SPEC}-secretary`]: 3 } }]]].entries()) {
       const folder = round(steps, { n: i + 1 }), before = readFileSync(join(folder, "round.json"), "utf8");
       writeFileSync(pathsOf(folder).thread, "half writ");
       assert.deepEqual(applyStep(folder, next(folder)), { assigned: false, checks: [] });
@@ -359,7 +362,7 @@ describe("turns that end", () => {
   });
 
   it("ends a round out of drafts, leaving its folder as it is, and one whose folder is missing", () => {
-    const folder = round([...upToDraft(8, "open"), ["Respond", READY, { unanswered: { [`${SPEC}-a`]: 1 } }]]), before = snapshot(folder);
+    const folder = round([...upToDraft(8, "open"), ["Respond", AGREED, { unanswered: { [`${SPEC}-a`]: 1 } }]]), before = snapshot(folder);
     assert.equal(continueRound(folder), false);
     assert.deepEqual(snapshot(folder), before);
     assert.equal(continueRound(join(rounds, "2")), false);
@@ -369,33 +372,61 @@ describe("turns that end", () => {
 describe("answers", () => {
   const talk = () => round([POSITIONS, MERGED, ["Respond"]]);
 
-  it("records a member's message or ready, and hides it until every member has answered", async () => {
+  it("records a member's answer, and hides it until every member has answered", async () => {
     const folder = talk(), [a, b] = seats("a", "b");
     assert.deepEqual(await post(folder, a, 3, { message: "An objection.\n" }), { stdout: "step 3 answered: end your turn\n" });
     assert.equal(readFileSync(join(folder, "answers/3", a), "utf8"), "post\nAn objection.\n");
     applyStep(folder, next(folder));
     assert.doesNotMatch(readFileSync(pathsOf(folder).thread, "utf8"), /An objection/);
     assert.deepEqual(next(folder).seats, [b]);
-    assert.deepEqual(await ready(folder, b, 3), { stdout: "step 3 answered: end your turn\n" });
+    assert.deepEqual(await confirm(folder, b, 3), { stdout: "step 3 answered: end your turn\n" });
+    assert.equal(readFileSync(join(folder, "answers/3", b), "utf8"), "confirm\n");
     applyStep(folder, next(folder));
     assert.match(readFileSync(pathsOf(folder).thread, "utf8"), /An objection/);
   });
 
+  it("without a message is `confirm` where the draft can be confirmed and `redraft` in every other response, each refused in the other's", async () => {
+    const [a] = seats("a"), AGAIN = "Your post asks for discussion. To ask for the next draft, run `council redraft` when you next answer this draft.\n";
+    // Each case: the steps before the response, and whether it can confirm the draft.
+    const cases = [[[POSITIONS, MERGED], true], [upToDraft(2), true], [[POSITIONS, ["Merge", "open"], ["Respond", AGREED], ["Settle", "Draft."]], true],
+      [[POSITIONS, ["Merge", "open"]], false], [[POSITIONS, MERGED, ["Respond", OBJECTION]], false], [[POSITIONS, ["Merge", "open"], ["Respond", OBJECTION]], false]];
+    for (const [i, [steps, confirms]] of cases.entries()) {
+      const at = steps.length + 1, folder = round([...steps, ["Respond"]], { n: 2 * i + 1 }), posting = round([...steps, ["Respond"]], { n: 2 * i + 2 }), done = `step ${at} answered: end your turn\n`;
+      if (confirms) await refused(folder, /council redraft: this draft can be confirmed\nin this step, confirm the draft as written or post the changes you want$/, () => redraft(folder, a, at));
+      else await refused(folder, /council confirm: this draft cannot be confirmed\nrun council redraft once/, () => confirm(folder, a, at));
+      assert.deepEqual(await (confirms ? confirm : redraft)(folder, a, at), { stdout: done });
+      assert.equal(readFileSync(join(folder, "answers", String(at), a), "utf8"), confirms ? "confirm\n" : "redraft\n");
+      assert.deepEqual(await post(posting, a, at), { stdout: confirms ? done : done + AGAIN });
+    }
+  });
+
+  it("given twice in a step is refused the second time, whatever either is, saying what the first one does", async () => {
+    const [a] = seats("a"), confirmable = [POSITIONS, MERGED], later = [...confirmable, ["Respond", OBJECTION]], open = [POSITIONS, ["Merge", "open"]];
+    const cases = [[confirmable, "A message.", "is a message: it does not confirm the draft"], [confirmable, null, "confirms the draft"], [later, "A message.", "is a message: it does not ask for the next draft"],
+      [later, null, "asks for the next draft"], [open, "A message.", "is a message: it does not ask for the next draft"], [open, null, "asks for the next draft"]];
+    for (const [i, [steps, given, does]] of cases.entries()) {
+      const at = steps.length + 1, folder = round([...steps, ["Respond", { a: given }]], { n: i + 1 });
+      for (const run of [post, confirm, redraft]) await refused(folder, new RegExp(`: step ${at} takes one answer, and yours ${does}\\. This command recorded nothing\nend your turn$`), () => run(folder, a, at));
+    }
+  });
+
   it("is refused, writing nothing, when the seat has nothing to answer or answers it wrongly", async () => {
-    const folder = talk(), [a, secretary] = seats("a", "secretary"), positions = round([["Position"]], { n: 2 }), merge = round([POSITIONS, ["Merge"]], { n: 3 }), done = round([POSITIONS, MERGED, ["Respond", { a: "ready" }]], { n: 4 });
-    for (const run of [post, ready]) {
+    const folder = talk(), [a, secretary] = seats("a", "secretary"), positions = round([["Position"]], { n: 2 }), merge = round([POSITIONS, ["Merge"]], { n: 3 }), done = round([POSITIONS, MERGED, ["Respond", { a: null }]], { n: 4 });
+    for (const run of [post, confirm, redraft]) {
       await refused(folder, /step 2 is over\nend your turn/, () => run(folder, a, 2));
       await refused(folder, /step 4 has not begun\ngive --step/, () => run(folder, a, 4));
       await refused(folder, /spec-producer-secretary has no turn in step 3, Respond\nend your turn/, () => run(folder, secretary, 3));
       await refused(merge, /spec-producer-a has no turn in step 2, Merge/, () => run(merge, a, 2));
-      await refused(done, /you have answered step 3\nend your turn/, () => run(done, a, 3));
+      await refused(done, /step 3 takes one answer, and yours confirms the draft\. This command recorded nothing\nend your turn$/, () => run(done, a, 3));
       await refused(folder, /spec-producer-c has no seat in this council\ngive --role .*: spec-producer-a, spec-producer-b, spec-producer-secretary/, () => run(folder, `${SPEC}-c`, 3));
       await refused(folder, /no council folder: .*\ngive the council folder/, () => run(join(rounds, "9"), a, 3));
       for (const step of ["0", "x", "03"]) await refused(folder, /--step names a step by its number: .*\nusage: node rp\.mjs council/, () => run(folder, a, step));
       for (const missing of [{ _: [] }, { role: null }, { step: null }]) await refused(folder, /missing (<council folder>|--role <seat>|--step <n>)\nusage: node rp\.mjs council/, () => run(folder, a, 3, missing));
     }
-    await refused(positions, /council ready: Position is answered with a message\nrun node rp\.mjs council post/, () => ready(positions, a, 1));
-    await refused(merge, /council ready: Merge is answered with a message/, () => ready(merge, secretary, 2));
+    for (const run of [confirm, redraft]) {
+      await refused(positions, /council (confirm|redraft): Position is answered with a message\nrun node rp\.mjs council post/, () => run(positions, a, 1));
+      await refused(merge, /council (confirm|redraft): Merge is answered with a message/, () => run(merge, secretary, 2));
+    }
     await refused(folder, /council post: --open is the secretary's/, () => post(folder, a, 3, { open: true }));
     await refused(folder, /council post: the message in .* is empty\nwrite it/, () => post(folder, a, 3, { message: " \n" }));
     await refused(folder, /council post: missing --body/, () => post(folder, a, 3, { body: null }));
@@ -420,7 +451,7 @@ describe("answers", () => {
     await message.writeFile("The second.\n");
     await message.close();
     const { status, output } = await slower;
-    assert.deepEqual([status, output], [1, "council post: you have answered step 1\nend your turn\n"]);
+    assert.deepEqual([status, output], [1, "council post: step 1 takes one answer, and yours is a message. This command recorded nothing\nend your turn\n"]);
     assert.deepEqual(snapshot(join(folder, "answers/1")), { [seat]: "post\nThe first.\n" });
   });
 
@@ -458,7 +489,7 @@ describe("the secretary's post", () => {
     writeFileSync(pathsOf(folder).map, "Changed later.\n");
     assert.deepEqual(snapshot(join(folder, "drafts/1")), COPY);
     assert.deepEqual(readdirSync(join(folder, "drafts")), ["1"]);
-    const revising = drafting([POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", READY], ["Revise"]], 2), first = snapshot(join(revising, "drafts/1"));
+    const revising = drafting([POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", AGREED], ["Revise"]], 2), first = snapshot(join(revising, "drafts/1"));
     await post(revising, secretary, 5);
     assert.deepEqual(snapshot(join(revising, "drafts/2")), COPY);
     assert.deepEqual(snapshot(join(revising, "drafts/1")), first);
@@ -542,9 +573,9 @@ describe("the secretary's post", () => {
       const written = await inProcess(["council post", folder, secretary, "2", messages(1)[0]]);
       assert.equal(written.status, 0, written.output);
     } });
-    assert.match(slower.refused, /you have answered step 2\nend your turn/);
+    assert.match(slower.refused, /step 2 takes one answer, and yours is a message\. This command recorded nothing\nend your turn/);
     assert.deepEqual(snapshot(join(folder, "drafts/1")), { ...COPY, "commit.md": "Written while the first post was checked\n" });
-    await refused(folder, /you have answered step 2/, () => post(folder, secretary, 2, { publishable: () => assert.fail("checked") }));
+    await refused(folder, /step 2 takes one answer/, () => post(folder, secretary, 2, { publishable: () => assert.fail("checked") }));
   });
 
   it("goes on after a post killed while its draft was checked", async () => {
@@ -594,8 +625,8 @@ describe("checks that run once", () => {
   it("are assigned in a producer council only in the first response to a draft posted to be confirmed that holds files", () => {
     const cases = [
       [[], false], [[POSITIONS], false], [[POSITIONS, MERGED], true], [[POSITIONS, ["Merge", "open"]], false], [[POSITIONS, ["Merge", "Draft.", { files: {} }]], false],
-      [[POSITIONS, MERGED, ["Respond", OBJECTION]], false], [[POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", READY]], false], [upToDraft(2), true],
-      [[POSITIONS, ["Merge", "open"], ["Respond", READY], ["Settle", "Draft."]], true],
+      [[POSITIONS, MERGED, ["Respond", OBJECTION]], false], [[POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", AGREED]], false], [upToDraft(2), true],
+      [[POSITIONS, ["Merge", "open"], ["Respond", AGREED], ["Settle", "Draft."]], true],
     ];
     for (const [i, [steps, assigned]] of cases.entries()) {
       const folder = round(steps, { n: i + 1, commit: String(i).repeat(40) });
@@ -626,8 +657,7 @@ describe("checks that run once", () => {
       apply(folder);
       if (first) outcome(join(folder, "checks/1"), first);
       const expected = ["failed", "blocked"].includes(first) ? check(folder, 2) : check(folder, 1, first === "passed");
-      assert.deepEqual(apply(folder), { assigned: true, checks: [expected] }, String(first));
-      assert.deepEqual(apply(folder), { assigned: true, checks: [expected] }, String(first));
+      for (const again of [1, 2]) assert.deepEqual(apply(folder), { assigned: true, checks: [expected] }, `${first}, ${again}`);
       const last = readRound(folder).steps.length;
       if (first) outcome(expected.folder, "blocked");
       put(join(folder, "answers", String(last), `${role}-a`), "post\nIt is blocked.\n");
@@ -668,30 +698,30 @@ describe("checks that run once", () => {
     };
     for (const [what, [change, same]] of Object.entries(drafts)) {
       rmSync(rounds, { recursive: true, force: true });
-      const files = { "1-spec/spec.md": "# Spec\n", "1-spec/spec/check.sh": "exit 0\n" }, [positions, , objected, ready] = upToDraft(2);
+      const files = { "1-spec/spec.md": "# Spec\n", "1-spec/spec/check.sh": "exit 0\n" }, [positions, , objected, agreed] = upToDraft(2);
       const first = [positions, ["Merge", "Draft.", { files }]], folder = round(first), record = join(folder, "checks/1");
       apply(folder);
       outcome(record, "passed");
-      round([...first, objected, ready, ["Revise", "Draft.", { files }]]);
+      round([...first, objected, agreed, ["Revise", "Draft.", { files }]]);
       change();
       assert.deepEqual(apply(folder), { assigned: true, checks: [same ? check(folder, 1, true) : check(folder, 2)] }, what);
     }
   });
 
-  it("belong to the first member listed, whose ready is refused until each says passed", async () => {
+  it("belong to the first member listed, which confirms no draft until each says passed", async () => {
     const members = ["b", "a"], folder = round([["Position", { b: "B.", a: "A." }], MERGED], { members });
     apply(folder, { members, guardrails: [TESTS, LINT] });
     const [runner, other] = seats("b", "a"), at = (n) => join(folder, "checks", String(n));
-    await refused(folder, /council ready: tests has no outcome: .*checks\/1\/outcome\.md has no first line passed, failed, blocked\n.*copy of what .*\/drafts\/1\/files holds.* the check that .*\/checks\/1\/check\.json states/, () => ready(folder, runner, 3));
+    await refused(folder, /council confirm: tests has no outcome: .*checks\/1\/outcome\.md has no first line passed, failed, blocked\n.*copy of what .*\/drafts\/1\/files holds.* the check that .*\/checks\/1\/check\.json states/, () => confirm(folder, runner, 3));
     outcome(at(1), "passed");
-    await refused(folder, /lint has no outcome: .*checks\/2\/outcome\.md has no first line/, () => ready(folder, runner, 3));
+    await refused(folder, /lint has no outcome: .*checks\/2\/outcome\.md has no first line/, () => confirm(folder, runner, 3));
     for (const [says, instead] of [["failed", "post its result"], ["blocked", "report it as a blocker"]]) {
       outcome(at(2), says);
-      await refused(folder, new RegExp(`lint has not passed: .* says ${says}\n${instead}`), () => ready(folder, runner, 3));
+      await refused(folder, new RegExp(`lint has not passed: .* says ${says}\n${instead}`), () => confirm(folder, runner, 3));
     }
-    assert.deepEqual(await ready(folder, other, 3), { stdout: "step 3 answered: end your turn\n" });
+    assert.deepEqual(await confirm(folder, other, 3), { stdout: "step 3 answered: end your turn\n" });
     outcome(at(2), "passed");
-    assert.deepEqual(await ready(folder, runner, 3), { stdout: "step 3 answered: end your turn\n" });
+    assert.deepEqual(await confirm(folder, runner, 3), { stdout: "step 3 answered: end your turn\n" });
     assert.equal(next(folder, members).action, "land");
   });
 
@@ -712,11 +742,11 @@ describe("checks that run once", () => {
     const folder = drafted(), [a, b] = seats("a", "b");
     apply(folder);
     outcome(join(folder, "checks/1"), "failed");
-    await refused(folder, /says failed/, () => ready(folder, a, 3));
+    await refused(folder, /says failed/, () => confirm(folder, a, 3));
     await post(folder, a, 3, { message: "The tests fail." });
-    await ready(folder, b, 3);
+    await confirm(folder, b, 3);
     assert.deepEqual(apply(folder), { assigned: false, checks: [] });
-    for (const seat of [a, b]) await ready(folder, seat, 4);
+    for (const seat of [a, b]) await redraft(folder, seat, 4);
     assert.deepEqual(next(folder), wake(folder, 5, "Revise", ["secretary"], 1));
     assert.deepEqual(readdirSync(join(folder, "checks")), ["1"]);
   });
@@ -753,7 +783,7 @@ describe("checks that run once", () => {
     put(pathsOf(folder).map, "# Map\n");
     await post(folder, `${REVIEW}-secretary`, 2);
     apply(folder);
-    for (const seat of [a, b]) assert.deepEqual(await ready(folder, seat, 3), { stdout: "step 3 answered: end your turn\n" });
+    for (const seat of [a, b]) assert.deepEqual(await confirm(folder, seat, 3), { stdout: "step 3 answered: end your turn\n" });
     assert.equal(next(folder).action, "land");
   });
 

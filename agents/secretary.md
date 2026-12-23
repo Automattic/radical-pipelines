@@ -45,7 +45,7 @@ Your message holds the open blocks, one line each; what you could not confirm; a
 
 ## Revise
 
-For each point of the thread's new messages, take what the last step that speaks of it says. The messages of one step were written at once, none knowing the others: only a later step amends an earlier one, and a `ready` accepts what its member could read. Change the draft where the members agreed, and nowhere else:
+For each point of the thread's new messages, take what the last step that speaks of it says. The messages of one step were written at once, none knowing the others: only a later step amends an earlier one, and a member that confirms the draft or asks for the next one accepts what it could read. Change the draft where the members agreed, and nowhere else:
 
 - Resolve each open block the way the thread ended it, and remove the block.
 - Where the members answered each other and still differ, decide by **Outcome**.

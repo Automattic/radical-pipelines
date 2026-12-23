@@ -10,7 +10,8 @@ node rp.mjs next <pipeline folder> [--apply]
 node rp.mjs land <pipeline folder> --role <role>
 node rp.mjs close <pipeline folder> --branch <pipeline branch> [--apply]
 node rp.mjs council post <council folder> --role <seat> --step <n> --body <file | -> [--open]
-node rp.mjs council ready <council folder> --role <seat> --step <n>
+node rp.mjs council confirm <council folder> --role <seat> --step <n>
+node rp.mjs council redraft <council folder> --role <seat> --step <n>
 node rp.mjs thread open <pipeline folder> --role <role> --about <spec | design-doc | implementation> --body <file | -> [--evidence <file | folder>]...
 node rp.mjs thread reply <pipeline folder> --role <role> --thread <thread file> --body <file | -> [--evidence <file | folder>]...
 node rp.mjs thread close <pipeline folder> --role <role> --thread <thread file> --status <approved | resolved | withdrawn> [--body <file | ->] [--evidence <file | folder>]...
@@ -353,7 +354,7 @@ The turn of a council of several members is a **round** (`../reference/run/state
 
 In a council of several members, the first member runs each guardrail marked `once` whose `profiles` hold the council's, and the others read its record. A record is the folder `checks/<n>/` in the council folder, made when a step assigns the check: `check.json`, which `rp` writes, and `outcome.md`, which the member writes last, its first line `passed`, `failed`, or, for a check its environment kept from running or cut off, `blocked`. `rp` reads that line and nothing else.
 
-- **When.** In a review, in the Position step: `council post` refuses the first member's position until every record of that step has an outcome. In a spec or design doc council, in the first Respond step on a draft that holds files and was posted without `--open`: `council ready` refuses the first member until every record of that step says `passed`.
+- **When.** In a review, in the Position step: `council post` refuses the first member's position until every record of that step has an outcome. In a spec or design doc council, in the first Respond step on a draft that holds files and was posted without `--open`: `council confirm` refuses the first member until every record of that step says `passed`.
 - **On what.** In a review, the review head; in a spec or design doc council, the round's commit with the draft's `files/`.
 - **Not again.** A record that says `passed` stands, in any round of the council, for the same guardrail with the same text on the same files: the same paths, contents, and modes. With no such record, a step that assigns the check makes a new one, or keeps the round's own that has no outcome yet. The files of two review heads are the same when they differ in the reviewer's own threads alone.
 - **One text a round.** A check the first member has answered for keeps the text its record holds for the rest of the round, whatever `config.json` says since.
@@ -417,16 +418,18 @@ With `--apply`, it removes the worktrees with `git worktree remove`, stopping on
 
 ```text
 node rp.mjs council post <council folder> --role <seat> --step <n> --body <file | -> [--open]
-node rp.mjs council ready <council folder> --role <seat> --step <n>
+node rp.mjs council confirm <council folder> --role <seat> --step <n>
+node rp.mjs council redraft <council folder> --role <seat> --step <n>
 ```
 
-`council` records the one answer of a seat to the current step of the open round whose folder is `<council folder>`, and prints `step <n> answered: end your turn`. The seat's assignment states the command with its folder, role, and step.
+`council` records the one answer of a seat to the current step of the open round whose folder is `<council folder>`, and prints `step <n> answered: end your turn`. After a member's message in a step that cannot confirm the draft, it adds that the message asks for discussion, and `redraft` for the next draft. The seat's assignment states the command with its folder, role, and step.
 
 - `post` answers with a message: the bytes of the file `--body` names, or of standard input for `-`. The secretary's also freezes the draft: it copies `draft/` and `map.md`, following links, to `drafts/<n>/`, which the members read and `land` publishes, and records a digest of the copy: every path, content, and mode.
 - `--open` is the secretary's, for a draft that still holds an open block. A draft posted without it is refused when it cannot be published (§ Publication): `post` builds the publication as `land` would, moving no branch.
-- `ready` is a member's, in a Respond step. In the first on a draft posted without `--open`, it confirms the draft; in any other, it says the thread holds every change the member wants. In a spec or design doc council, the first member's is refused while a check of that step has not passed (§ Checks that run once).
+- `confirm` is a member's, in the first Respond step on a draft posted without `--open`: the draft is published as it is once every member has confirmed it. In a spec or design doc council, it is refused to the first member while a check of that step has not passed (§ Checks that run once).
+- `redraft` is a member's, in any other Respond step: the thread holds every change it wants, and it asks for the next draft.
 
-A command is refused, writing nothing and saying what to do instead, when its step is over or not open yet, when a draft is posted without `--open` after its round is over, when the seat has no turn in it or has answered it, when a member uses `--open` or the secretary `ready`, or when the message is empty.
+A command is refused, writing nothing and saying what to do instead, when its step is over or not open yet, when a draft is posted without `--open` after its round is over, when the seat has no turn in it, when a member uses `--open` or the secretary `confirm` or `redraft`, when `confirm` or `redraft` does not fit the step, or when the message is empty. A second answer to a step is refused too, saying what the first one does.
 
 ### Publication
 

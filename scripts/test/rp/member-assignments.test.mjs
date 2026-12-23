@@ -33,7 +33,7 @@ function take(lines, message, draft) {
     landRole(seat);
   }
 }
-const position = () => "Position.\n", ready = () => "ready";
+const position = () => "Position.\n", agree = () => null;
 
 describe("the assignment of a member of a council", () => {
   useRepo("origin");
@@ -105,7 +105,7 @@ describe("the assignments of a council in a repository whose path a shell reads"
   it("state commands that run as written, for a member and for the secretary", () => {
     pipeline(0, { councils: COUNCILS });
     const folder = councilFolder("spec-producer");
-    // The command of a seat's assignment, `post` or `ready`, run by a shell with `message` as its body.
+    // The command of a seat's assignment, `post` or `confirm`, run by a shell with `message` as its body.
     const answerAs = (lines, seat, verb, message) => {
       const command = assignmentOf(lines, seat).split("\n").find((line) => line.includes(` council ${verb} `)).replace("<file | ->", "-").replace(" [--open]", "");
       const out = spawnSync("sh", ["-c", command], { encoding: "utf8", input: message });
@@ -117,7 +117,7 @@ describe("the assignments of a council in a repository whose path a shell reads"
     draftIn(folder, specDraft());
     answerAs(lines, "spec-producer-secretary", "post", "The draft.\n");
     lines = apply();
-    for (const seat of woken(lines)) answerAs(lines, seat, "ready", "");
+    for (const seat of woken(lines)) answerAs(lines, seat, "confirm", "");
     assert.ok(apply().includes("land spec-producer"));
   });
 });
@@ -179,7 +179,7 @@ describe("a guardrail that runs once, in a review", () => {
     });
 
   for (const says of ["failed", "blocked"])
-    it(`that ${says} stays for the members to judge: each may answer ready, and an approval lands`, () => {
+    it(`that ${says} stays for the members to judge: each may confirm the draft, and an approval lands`, () => {
       reviewing(once(["reviewer"]));
       const lines = apply();
       outcome(join(councilFolder("reviewer"), "checks/1"), says);
@@ -220,22 +220,22 @@ describe("a guardrail that runs once, in a producer council", () => {
     return apply();
   }
 
-  it("waits for a draft that can be confirmed, is then the first member's, and refuses its ready until the record says passed", () => {
+  it("waits for a draft that can be confirmed, is then the first member's, and keeps it from confirming the draft until the record says passed", () => {
     const lines = toRespond(), record = join(folder(), "checks/1");
     assert.deepEqual(JSON.parse(readFileSync(join(record, "check.json"), "utf8")), { guardrail: "suite", text: `Run \`suite ${worktreeAt("demo-spec-a")}\`.`, commit: head(), files: digestOf(join(folder(), "drafts/1/files")) });
     has(assignmentOf(lines, "spec-producer-a"), `suite — ${record}`);
     has(assignmentOf(lines, "spec-producer-b"), `suite — run by a: ${record}`);
     for (const says of [null, "blocked", "failed"]) {
       if (says) outcome(record, says);
-      const refused = answer(lines, "spec-producer-a", "ready");
+      const refused = answer(lines, "spec-producer-a", null);
       assert.equal(refused.status, 1, says);
       assert.match(refused.stderr, /suite/);
     }
-    assert.equal(answer(lines, "spec-producer-b", "ready").status, 0);
+    assert.equal(answer(lines, "spec-producer-b", null).status, 0);
     landRole("spec-producer-b");
     assert.equal(run("land", abs(PIPELINE), "--role", "spec-producer").status, 1);
     outcome(record, "passed");
-    assert.equal(answer(lines, "spec-producer-a", "ready").status, 0);
+    assert.equal(answer(lines, "spec-producer-a", null).status, 0);
     landRole("spec-producer-a");
     assert.ok(apply().includes("land spec-producer"));
     assert.equal(landRole("spec-producer"), "hook phase-completed 1\n");
@@ -245,12 +245,12 @@ describe("a guardrail that runs once, in a producer council", () => {
     let lines = toRespond();
     const record = join(folder(), "checks/1");
     outcome(record, "failed");
-    take(lines, (seat) => seat === "spec-producer-a" ? "The suite fails: run.log.\n" : "ready");
+    take(lines, (seat) => seat === "spec-producer-a" ? "The suite fails: run.log.\n" : null);
     lines = apply();
-    // The step after the one that gave the check: the runner gets none, and says when it is ready.
+    // The step after the one that gave the check: the runner gets none, and asks for the next draft.
     assert.deepEqual([woken(lines), checksOf(folder())], [["spec-producer-a", "spec-producer-b"], []]);
     lacks(assignmentOf(lines, "spec-producer-a"), "suite — ");
-    take(lines, ready);
+    take(lines, agree);
     lines = apply();
     assert.deepEqual([woken(lines), existsSync(join(folder(), "checks/2"))], [["spec-producer-secretary"], false]);
     assert.equal(existsSync(abs(P(SPEC))), false);
@@ -271,23 +271,23 @@ describe("a guardrail that runs once, in a producer council", () => {
     const again = apply(), second = join(councilFolder("spec-producer", 2), "checks/1");
     assert.deepEqual(checksOf(councilFolder("spec-producer", 2)), [second]);
     has(assignmentOf(again, "spec-producer-a"), `suite — ${second}`);
-    assert.equal(answer(again, "spec-producer-a", "ready").status, 1);
+    assert.match(answer(again, "spec-producer-a", null).stderr, /suite has no outcome/);
     outcome(second, "passed");
-    take(again, ready);
+    take(again, agree);
     assert.ok(apply().includes("land spec-producer"));
   });
 
   it("that its first member answered for keeps its record when the guardrail's text changes, and a new round runs the new text", () => {
     const lines = toRespond(), record = join(folder(), "checks/1");
     outcome(record, "passed");
-    assert.equal(answer(lines, "spec-producer-a", "ready").status, 0);
+    assert.equal(answer(lines, "spec-producer-a", null).status, 0);
     landRole("spec-producer-a");
     configure({ councils: COUNCILS, ...once(["spec-producer"], "Run `another`.") });
     commitAll("another text");
     const rest = apply();
     assert.deepEqual([woken(rest), checksOf(folder())], [["spec-producer-b"], [record]]);
     has(assignmentOf(rest, "spec-producer-b"), `suite — run by a: ${record}`);
-    take(rest, ready);
+    take(rest, agree);
     assert.ok(apply().includes("land spec-producer"));
   });
 
@@ -302,7 +302,7 @@ describe("a guardrail that runs once, in a producer council", () => {
   it("that passed confirms nothing by itself: a member's objection keeps the draft from landing", () => {
     let lines = toRespond();
     outcome(join(folder(), "checks/1"), "passed");
-    take(lines, (seat) => seat === "spec-producer-b" ? "An objection.\n" : "ready");
+    take(lines, (seat) => seat === "spec-producer-b" ? "An objection.\n" : null);
     lines = apply();
     assert.ok(!lines.some((line) => line.startsWith("land ")));
     const out = run("land", abs(PIPELINE), "--role", "spec-producer");

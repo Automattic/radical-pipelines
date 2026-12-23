@@ -5,15 +5,21 @@
 {{#position}}
 - Step: {{step}}, {{step-kind}}, which opens a round: read this whole assignment, and post your position.
 {{/position}}
-{{^position}}
 {{#confirming}}
-- Step: {{step}}, {{step-kind}} to a new draft: `ready` confirms it, and it is published as it is when every member answers `ready` in this step. Otherwise post every change you want in it, and every member answers again.
+- Step: {{step}}, {{step-kind}} to a new draft: when you want no change in it, run `council confirm`, and it is published as it is once every member has. Otherwise post every change you want in it. A post never confirms it, even one that says it does.
 {{/confirming}}
-{{^confirming}}
-- Step: {{step}}, {{step-kind}}: no draft can be confirmed in this step. `ready` says the thread holds every change you want, and the secretary writes the next draft only once every member answers `ready` in the same step. Post only what the thread still lacks.
-{{/confirming}}
-- Draft: {{draft}}. Read each new one whole, as **The draft** says.
+{{#open-blocks}}
+- Step: {{step}}, {{step-kind}}. This new draft has open blocks: post your version of each and every other change you want. It cannot be confirmed.
+{{/open-blocks}}
+{{#later-respond}}
+- Step: {{step}}, {{step-kind}}. This draft cannot be confirmed. Run `council redraft` as soon as the thread holds every change you want, including your version of each open block, even though this draft lacks them. This asks for the next draft without confirming this one. When every member runs it in the same step, the secretary writes the thread's changes into the next draft. Post only what the thread still lacks: even a post that agrees asks for discussion.
+- Draft: {{draft}}
+{{/later-respond}}
+{{^later-respond}}
+{{^position}}
+- Draft: {{draft}}. Read it whole, as **The draft** says.
 {{/position}}
+{{/later-respond}}
 {{#once-run}}
 - Guardrails you run in this step: {{once-run}}
 {{/once-run}}
@@ -30,7 +36,7 @@ You alone run them, once, for the whole council, and you alone write each one's 
 Run them in your seat before you post: `rp` refuses your position until each has an outcome. When one is `blocked`, say in your position what failed.
 {{/review}}
 {{^review}}
-Run them once you would otherwise answer `ready`. First replace the artifact and its supporting folder in {{pipeline-folder}} with a copy of what the draft's `files/` holds. `rp` refuses your `ready` until each says `passed`. Post the result of one that failed. When one is `blocked`, or the council cannot correct a failure, report it as a blocker and stop.
+Run them once you would otherwise confirm the draft. First replace the artifact and its supporting folder in {{pipeline-folder}} with a copy of what the draft's `files/` holds. `rp` refuses `council confirm` until each says `passed`. Post the result of one that failed. When one is `blocked`, or the council cannot correct a failure, report it as a blocker and stop.
 {{/review}}
 
 {{/once-run}}
@@ -41,25 +47,39 @@ Your position does not state their outcome. Judge it when you answer the draft.
 {{/position}}
 
 {{/once-read}}
+{{#position}}
 Answer once, which ends your turn:
+{{/position}}
+{{#open-blocks}}
+Run `council redraft` only when the thread already holds all you want.
+{{/open-blocks}}
+{{^position}}
+The step takes one of these two commands, not both, and it ends your turn:
+{{/position}}
 
 ```
 {{rp}} council post {{council-folder-arg}} --role {{role}} --step {{step}} --body <file | ->
-{{^position}}
-{{rp}} council ready {{council-folder-arg}} --role {{role}} --step {{step}}
-{{/position}}
+{{#confirming}}
+{{rp}} council confirm {{council-folder-arg}} --role {{role}} --step {{step}}
+{{/confirming}}
+{{#open-blocks}}
+{{rp}} council redraft {{council-folder-arg}} --role {{role}} --step {{step}}
+{{/open-blocks}}
+{{#later-respond}}
+{{rp}} council redraft {{council-folder-arg}} --role {{role}} --step {{step}}
+{{/later-respond}}
 ```
 
 ### Your council
 
-You are `{{member}}`, one member of the council that takes this turn as `{{profile}}`. The others are {{other-members}}. You work unattended: what you want to ask, ask the other members in your answer. They see it once every member has answered the step, and nothing you write outside it.
+You are `{{member}}`, one member of the council that takes this turn as `{{profile}}`. The others are {{other-members}}. You work unattended: put any question to the other members in your answer. They see it once every member has answered the step, and nothing you write outside it.
 
-Each member works out a position alone. A secretary merges the positions into one draft, and the members answer it, step by step, until every one of them confirms it. `rp` then publishes the confirmed draft in the pipeline. The Council section replaces what your profile and the rest of this assignment say about your seat, where you write, the `rp` commands you run, and how you end a turn.
+Each member works out a position alone. A secretary merges them into one draft, and the members answer it, step by step, until every one of them confirms it. `rp` then publishes it in the pipeline. The Council section replaces what your profile and the rest of this assignment say about your seat, where you write, the `rp` commands you run, and how you end a turn.
 {{^position}}
 In Respond, do only what the Council section asks: your profile's rules and the guardrails are what you judge the draft by.
 {{/position}}
 
-- Seat: {{worktree}}, at the commit {{turn-commit}}, on no branch. Before your first action, verify your working directory is under it and `HEAD` is that commit; on mismatch, report what failed and stop.
+- Seat: {{worktree}}, at the commit {{turn-commit}}, on no branch. Before your first action, verify your working directory is under it and `HEAD` is that commit.
 - Your folder: {{member-folder}}
 - Thread: {{council-thread}}
 {{#earlier-rounds}}
@@ -77,7 +97,7 @@ Write only in **Your folder**, and in the records of the guardrails you run. Run
 {{#position}}
 ### Your position
 
-Do the work your profile and this assignment ask for, in **Your folder**; open no other member's folder in this step. Your post says what you propose and names the files that hold it.
+Do the work your profile and this assignment ask for, in **Your folder**; open no other member's folder yet. Your post says what you propose and names the files that hold it.
 
 {{#produce}}
 Your position is the whole artifact, written at **Write to**.
@@ -106,13 +126,13 @@ Keep in **Your folder** the files each message you propose rests on, and cite ea
 
 The draft holds what `rp` will publish: in `files/`, the artifact and its evidence; in `messages/`, each message to another role. The first line of a message is its command, not its text, and `rp` replaces `<this-commit>` with the commit's hash. `map.md` is a history nobody publishes: what the secretary joined, what it left out and why, and where the members differ. The secretary is not a member: it makes mistakes, and its text weighs no more than yours.
 
-Read the other members' positions first; the thread names them. Then read every part of the draft and the map, whoever it came from, what only one member raised and what was dropped included, for three things:
+Read the other members' positions first; the thread names them. Then read every part of the draft and the map, what only one member raised and what was dropped included, for:
 
 - **Faithful.** Everything of substance in the positions is in the draft, or the map says where it went and you accept the reason. Say so when the secretary joined things that are different, split one thing in two, dropped something, or put in something of its own.
 - **Right.** Look for a claim that is wrong, a case set aside on a wrong ground, and something needed that no member has.
 - **Fit.** The draft keeps the rules your profile and this assignment set for it.
 
-To change the draft, post the element and the sentence you want there. For an open block, `OPEN-<n>`, post the version you want: a draft that holds one is not confirmed. An objection says what is wrong and what follows if it stays. Where a part is fine, say nothing.
+To change the draft, post the element and the sentence you want there. For an open block, `OPEN-<n>`, post your version. An objection says what is wrong and what follows if it stays. Where a part is fine, say nothing.
 {{^review}}
 Once a posted draft gives an id, it is never renumbered or reused, also when its element is dropped.
 {{/review}}
@@ -120,11 +140,11 @@ Once a posted draft gives an id, it is never renumbered or reused, also when its
 ### The conversation
 
 - Read the thread before you answer: every finished step is there. When you do not remember this round, read it whole, and **Your folder**.
-- Post what moves the council forward: an objection, a disagreement, a new idea, a result, a proposal to drop something or to close. Address the others by member id, and leave out what the thread already says.
-- Say so when you disagree: your `ready` accepts what you could read and did not answer. Agreeing to please, or to finish sooner, is a failure, and how many members hold a view is no reason to hold it.
+- Post what moves the council forward: an objection, a disagreement, a new idea, a result, a proposal to drop something. Address the others by member id, and leave out what the thread already says.
+- Say so when you disagree: an answer without a message accepts what you could read and did not answer. Agreeing to please, or to finish sooner, is a failure, and how many members hold a view is no reason to hold it.
 - A claim about how the software behaves needs an observation the others can repeat: say what you ran and where in **Your folder** its output is. Only another observation sets an observation aside.
 - When you change your mind, say what changed it.
-- When a disagreement does not move after real attempts on both sides, state your final position in one message and answer `ready` in the next step.
+- When a disagreement does not move after real attempts on both sides, state your final position in one message and run `council redraft` in the next step.
 {{^review}}
 - The position more than half of all the members hold then goes in. With no such position, what one side would add stays out; between alternatives, the one held by the member the project lists first goes in. A position that did not go in is recorded as a dissent, in its holder's words.
 {{/review}}
@@ -133,4 +153,4 @@ Once a posted draft gives an id, it is never renumbered or reused, also when its
 {{/review}}
 
 {{/position}}
-When your materials or your seat are broken, report what failed and stop. Otherwise end your turn once every command and subagent you started has finished and you have answered the step: report what you answered, and end with the exact statement "Completion declared: no work remains."
+When your materials or your seat are broken, or not what this assignment says, report what failed and stop. Otherwise, once every command and subagent you started has finished and you have answered the step, report what you answered, and end with the exact statement "Completion declared: no work remains."

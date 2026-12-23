@@ -206,6 +206,7 @@ describe("a round under way", () => {
     pipeline(0, { councils: COUNCILS });
     const lines = converse(SPEC_DRAFT, (seat, step) => step > 1 && seat === "spec-producer-a" && step % 3 === 0 ? "An objection.\n" : undefined);
     assert.deepEqual(lines, ["frontier produce spec", `stalled spec-producer ${councilFolder("spec-producer")}: eight drafts without agreement`]);
+    assert.equal(JSON.parse(readFileSync(join(councilFolder("spec-producer"), "round.json"), "utf8")).steps.length, 24);
     writeFileSync(join(root, "../config.json"), read("config.json"));
     assert.equal(run("start", abs(PIPELINE), "--branch", "demo", "--config", join(root, "../config.json"), "--apply").status, 0);
     const next = apply();
@@ -226,7 +227,7 @@ describe("a round under way", () => {
   it("completes the council's thread when its draft is confirmed", () => {
     pipeline(0, { councils: COUNCILS });
     converse(SPEC_DRAFT);
-    assert.match(readFileSync(join(councilFolder("spec-producer"), "thread.md"), "utf8"), /## Step 3, b: ready/);
+    assert.match(readFileSync(join(councilFolder("spec-producer"), "thread.md"), "utf8"), /## Step 3, b: confirms the draft/);
   });
 
   // The configured members, before any answer, after some, and after all: the round is over, and its answers stay in it.

@@ -11,7 +11,7 @@ import process from "node:process";
 
 // The conversation of a council of several members, in its council folder (council.mjs).
 import {
-  COUNCIL_COMMANDS, COUNCIL_ROLES, MEMBER_ID, RpError, SECRETARY, applyStep, confirming, continueRound, digestOf, earlierRounds, endTurn, fail, firstStep, isHash, isObject, misuse, modeOf, newRoundFolder, nextStep,
+  COUNCIL_COMMANDS, COUNCIL_ROLES, MEMBER_ID, RpError, SECRETARY, applyStep, continueRound, digestOf, earlierRounds, endTurn, fail, firstStep, isHash, isObject, misuse, modeOf, newDraft, newRoundFolder, nextStep,
   openRound, pathsOf, readRound, roleNameOf, rosterOf, runnerOf, wrong,
 } from "./council.mjs";
 
@@ -1399,13 +1399,12 @@ function seatValuesOf({ role, turn }, step, { artifact, at, later }) {
 // every other member, and the runner in every other step, reads its record. A producer council's waits for a draft in the
 // steps that give it no check.
 function memberValuesOf({ role, member }, { folder, next, members, applied: { assigned, checks } }, artifact, config) {
-  const runner = runnerOf(members), runs = member.id === runner, position = next.kind === "Position";
-  const running = runs && assigned ? checks.filter((check) => !check.stands) : [];
+  const runner = runnerOf(members), runs = member.id === runner, running = runs && assigned ? checks.filter((check) => !check.stands) : [], posted = newDraft(folder, next.step);
   return {
     "other-members": members.filter((id) => id !== member.id).join(", "),
     "member-folder": pathsOf(folder).member(member.id),
     "published-supporting-folder": artifact ? supportingOf(artifact) : "",
-    draft: next.draft ?? "", position, confirming: confirming(folder, next.step),
+    draft: next.draft ?? "", position: next.kind === "Position", confirming: posted === "post", "open-blocks": posted === "open", "later-respond": next.kind === "Respond" && !posted,
     "once-run": running.map(({ guardrail, folder: record }) => `${guardrail} — ${record}`),
     "once-read": checks.filter((check) => !running.includes(check)).map(({ guardrail, folder: record }) => `${guardrail} — run by ${runner}: ${record}`),
     "once-later": artifact && !checks.length ? onceOf(config, role.profile).map(({ name }) => name) : [],

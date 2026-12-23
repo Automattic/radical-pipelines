@@ -26,10 +26,11 @@ export function put(path, contents) {
   writeFileSync(path, contents);
 }
 
-// A seat answers its step: `ready`, or a message, `open` with a secretary's `--open`. The command's result.
+// A seat answers its step: with a message, `open` with a secretary's `--open`, or with none, null, by the other command its
+// assignment states. The command's result.
 export function answer(lines, seat, message, { open = false } = {}) {
   const { folder, role, step } = commandOf(lines, seat), to = [folder, "--role", role, "--step", String(step)];
-  return message === "ready" ? say("", "council", "ready", ...to) : say(message, "council", "post", ...to, "--body", "-", ...(open ? ["--open"] : []));
+  return message === null ? say("", "council", assignmentOf(lines, seat).match(/ council (confirm|redraft) /)[1], ...to) : say(message, "council", "post", ...to, "--body", "-", ...(open ? ["--open"] : []));
 }
 // The secretary writes `draft`, contents by path in the draft folder, over what it held, with its map, and posts it.
 export function draftIn(folder, draft) {
@@ -45,7 +46,7 @@ export function postDraft(lines, seat, draft, options) {
 const accepted = (result, what) => { if (result.status !== 0) throw new Error(`${what}: ${result.stderr}`); };
 
 // Plays the steps of the open round, or of the one the next plan opens, until a plan wakes no member of a council: every
-// member posts a position and then answers `ready`, or what `answers(seat, step)` gives, and the secretary posts
+// member posts a position and then answers without a message, or what `answers(seat, step)` gives, and the secretary posts
 // `draft`, or what `draft(step)` gives. Each seat's turn is landed. Returns the last plan's lines.
 export function converse(draft, answers = () => undefined) {
   for (let i = 0; i < 40; i++) {
@@ -55,7 +56,7 @@ export function converse(draft, answers = () => undefined) {
       const { step } = commandOf(lines, seat);
       const given = answers(seat, step);
       if (seat.endsWith("-secretary")) accepted(postDraft(lines, seat, typeof draft === "function" ? draft(step) : draft, given), seat);
-      else accepted(answer(lines, seat, given ?? (step === 1 ? `Position of ${seat}.\n` : "ready")), seat);
+      else accepted(answer(lines, seat, given ?? (step === 1 ? `Position of ${seat}.\n` : null)), seat);
       landRole(seat);
     }
   }

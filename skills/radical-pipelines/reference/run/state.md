@@ -9,7 +9,7 @@ Everything about a pipeline is computed from its tree at any commit. `rp` — `n
 - `rp land <pipeline folder> --role <role>` lands a role's turn (§ Certification) and prints the phases its landing made complete. For a member or the secretary of a council of several, it records that the turn ended.
 - `rp close <pipeline folder> --branch <pipeline branch>` prints what a pipeline that is merged or closed without merging leaves to remove, and changes nothing: the worktrees of the review and of the councils' members, the review branch when its commits have landed, the councils' folders, last the pipeline worktree, and the lifecycle hooks around them. With `--apply`, it removes them. It keeps the pipeline branch.
 - `rp thread open`, `reply`, `close`, and `escalate`, and `rp validate`, are the roles': a role writes its threads with the first four (§ Threads) and checks its own files with `rp validate` before it ends a turn, each run as its **Assignment** states.
-- `rp council post` and `ready` are how the members and the secretary of a council of several answer a step of its round, as their **Assignments** state.
+- `rp council post`, `confirm`, and `redraft` are how the members and the secretary of a council of several answer a step of its round, as their **Assignments** state.
 
 Every command derives the repository from the path it is given; `check`, `next`, and `land` take the pipelines folder root to be the parent of the pipeline folder, which `next` and `land` take in the pipeline worktree; `start` and `close` take its path in any worktree, such as the main checkout, with the pipeline branch.
 
@@ -106,10 +106,10 @@ A round goes through these steps:
 
 1. **Position** — each member works out the whole result alone.
 2. **Merge** — the secretary merges the positions into a draft, with an open block wherever they differ.
-3. **Respond** — every member answers the draft with a message or with `ready`. While any of them sends a message, all of them respond again, up to nine times on one draft.
-4. **Revise** — once every member is ready after messages, the secretary revises the draft with what they agreed, and the members respond to the new one. The step is **Settle** instead, in which the secretary also closes what is still open by the rules of its profile, after the ninth Respond, or when every member is ready on a draft with open blocks that nobody wrote about.
+3. **Respond** — every member answers the draft, with a message or without one. Without one, it confirms the draft in the first Respond on it, when the draft holds no open block, and asks for the next draft in any other. While any of them sends a message, all of them respond again, up to nine times on one draft.
+4. **Revise** — once every member asks for the next draft after messages, the secretary revises the draft with what they agreed, and the members respond to the new one. The step is **Settle** instead, in which the secretary also closes what is still open by the rules of its profile, after the ninth Respond, or when every member asks for the next draft on one with open blocks that nobody wrote about.
 
-The draft is **confirmed** when every member is ready in its first Respond and it holds no open block. The plan then names the council's role to land.
+The draft is **confirmed** when every member confirms it in the same step. The plan then names the council's role to land.
 
 While a round is open, `rp next` plans its next step whatever the frontier says, but for a `malformed` one. The secretary alone repairs its council's malformed files, in the step **Repair**, which belongs to no round. Each later turn of the role is a new round of the same council.
 

@@ -1,6 +1,7 @@
 // council — the conversation of a council of several members, kept in its council folder. It owns that folder: its files,
-// the commands `council post` and `council ready`, and what comes next in a round. It runs no Git and holds no pipeline
-// state: rp.mjs imports it, plans and lands with it, and passes in what depends on the pipeline. Zero dependencies.
+// the commands `council post`, `council confirm`, and `council redraft`, and what comes next in a round. It runs no Git
+// and holds no pipeline state: rp.mjs imports it, plans and lands with it, and passes in what depends on the pipeline.
+// Zero dependencies.
 //
 // WORDS
 //
@@ -11,12 +12,15 @@
 //   step             in it each of its seats answers once, and nobody sees an answer until every one is in. Its kind:
 //                      Position   every member, with `post`: the first step
 //                      Merge      the secretary, with `post`: draft 1, once every position is in
-//                      Respond    every member, with `post` or `ready`: after each draft, and again while a member posts.
-//                                 The first one on a draft without open blocks, all `ready`, confirms it; the eighth
-//                                 draft gets no other
-//                      Revise     the secretary, with `post`: the next draft, once every member is ready after messages
+//                      Respond    every member: after each draft, and again while a member posts. With `post`, or without
+//                                 a message: with `confirm` in the first one on a draft without open blocks, which
+//                                 confirms it when every member does, and with `redraft` in any other. The eighth draft
+//                                 gets no other than its first
+//                      Revise     the secretary, with `post`: the next draft, once every member answers `redraft` after
+//                                 messages
 //                      Settle     the secretary, with `post`: the next draft, deciding what is still open, once every member
-//                                 is ready on open blocks nobody posted about, or after nine Respond steps on one draft
+//                                 answers `redraft` on open blocks nobody posted about, or after nine Respond steps on
+//                                 one draft
 //   runner           the first member: it runs the guardrails that run once.
 //
 // THE FOLDER
@@ -36,9 +40,9 @@
 //       woken                 its seats that a plan woke and whose turn has not ended since
 //       unanswered            by seat, how many turns in a row it ended without answering this step; a seat with none is absent
 //       checks                the folders of the check records its runner answers for, new or reused, absolute paths
-//   answers/<step>/<seat>   council post, council ready. A first line `post`, `open` (a secretary's post with --open), or
-//                         `ready`, then the message. A secretary's `post` or `open` is followed, after a space, by the
-//                         digest (§ digestOf) of the copy it made in `drafts/`.
+//   answers/<step>/<seat>   the commands. A first line `post`, `open` (a secretary's post with --open), `confirm`, or
+//                         `redraft`, then a post's message. A secretary's `post` or `open` is followed, after a space, by
+//                         the digest (§ digestOf) of the copy it made in `drafts/`.
 //   thread.md             applyStep. Every answer of the finished steps, in order, written whole from answers/ each time.
 //   members/<id>/         the member: its position, its evidence, its scratch. Never read here.
 //   draft/                the secretary's working draft: `commit.md`, `files/`, `messages/`.
@@ -80,9 +84,9 @@
 //     `rp land --role <council's role>` publishes only on `land`.
 //   readRound(folder)
 //     The data of round.json, or null when the folder is missing.
-//   confirming(folder, step)
-//     Whether the round's step `step`, once applied, confirms its draft when every member answers it `ready`: the first
-//     Respond step on a draft posted without --open. In any other, `ready` says the thread holds all its member wants.
+//   newDraft(folder, step)
+//     How the secretary posted the draft that the Respond step `step`, once applied, is the first to answer: `post`, when
+//     that step can confirm it, or `open`; null for any other step.
 //   newRoundFolder(rounds)
 //     The path of the council's next round: one past the highest number in `rounds`, which need not exist.
 //   earlierRounds(folder)
@@ -127,7 +131,8 @@
 //
 // COMMANDS
 //
-//   COUNCIL_COMMANDS, by name, `council post` and `council ready`, each { usage, options, run } as rp.mjs's COMMANDS holds them.
+//   COUNCIL_COMMANDS, by name, `council post`, `council confirm`, and `council redraft`, each { usage, options, run } as
+//   rp.mjs's COMMANDS holds them.
 //   `run(args, publishable)` takes parseArgs's result, with `step`, a value, and `open`, a flag, beside `_`, `role` and `body`.
 //   It records the seat's one answer, prints a line, and may return a promise.
 //     publishable(folder, draft)   for the secretary's post without --open: builds the publication of the draft folder
@@ -313,14 +318,15 @@ function answerOf(folder, n, seat) {
   const path = answerPath(folder, n, seat), text = textOf(path);
   if (text === null) return null;
   const [first] = text.split("\n", 1), [kind, digest] = first.split(" ");
-  if (!["post", "open", "ready"].includes(kind) || (digest !== undefined && !isDigest(digest))) fail(`${path}: its first line must be post, open, or ready, and after a posted draft's, the digest of its copy`);
+  if (!["post", "open", "confirm", "redraft"].includes(kind) || (digest !== undefined && !isDigest(digest))) fail(`${path}: its first line must be post, open, confirm, or redraft, and after a posted draft's, the digest of its copy`);
   return { kind, digest, message: text.slice(first.length + 1) };
 }
 // Each step's answers, in the order of its seats; in the last step alone one may be missing, null.
 const answersOf = (folder, { steps }) => steps.map((step, i) => step.seats.map((seat) =>
   answerOf(folder, i + 1, seat) ?? (i + 1 < steps.length ? fail(`cannot read ${answerPath(folder, i + 1, seat)}: missing, and step ${i + 1} is over`) : null)));
 
-// The thread: every answer of the finished steps, in order.
+// The thread: every answer of the finished steps, in order, one without a message by what it says.
+const SAYS = { confirm: "confirms the draft", redraft: "asks for the next draft" };
 function threadOf(folder, round) {
   const answers = answersOf(folder, round);
   return round.steps.flatMap((step, i) => {
@@ -328,7 +334,7 @@ function threadOf(folder, round) {
     const draft = drafts(step) ? `: draft ${round.steps.slice(0, i + 1).filter(drafts).length}` : "";
     return [`# Step ${i + 1}: ${step.kind}\n`, ...step.seats.map((seat, at) => {
       const { kind, message } = answers[i][at], heading = `## Step ${i + 1}, ${seat.slice(round.role.length + 1)}${draft}`;
-      return kind === "ready" ? `${heading}: ready\n` : `${heading}${kind === "open" ? ", with open blocks" : ""}\n\n${message.trimEnd()}\n`;
+      return SAYS[kind] ? `${heading}: ${SAYS[kind]}\n` : `${heading}${kind === "open" ? ", with open blocks" : ""}\n\n${message.trimEnd()}\n`;
     })];
   }).join("\n");
 }
@@ -337,13 +343,14 @@ function threadOf(folder, round) {
 
 export const firstStep = (role, members) => ({ action: "wake", step: 1, kind: "Position", seats: seatsOf(role, members, "Position"), draft: null });
 
-// Whether step `n` confirms the draft when every member answers it `ready`: the first Respond step on a draft posted
-// without --open. Nobody has posted about that draft yet.
-function canConfirm(folder, { steps }, n) {
+// How the draft that step `n` is the first to answer was posted, `post` or `open`; null for a step that is no such one.
+function newDraftOf(folder, { steps }, n) {
   const before = steps[n - 2];
-  return steps[n - 1].kind === "Respond" && drafts(before) && answerOf(folder, n - 1, before.seats[0]).kind !== "open";
+  return steps[n - 1].kind === "Respond" && drafts(before) ? answerOf(folder, n - 1, before.seats[0]).kind : null;
 }
-export const confirming = (folder, n) => canConfirm(folder, readRound(folder), n);
+export const newDraft = (folder, n) => newDraftOf(folder, readRound(folder), n);
+// Whether step `n` confirms the draft when every member does: the first on a draft posted without --open.
+const canConfirm = (folder, round, n) => newDraftOf(folder, round, n) === "post";
 
 // What comes next in `round`, whoever is configured.
 function stepAfter(folder, round) {
@@ -358,10 +365,10 @@ function stepAfter(folder, round) {
   if (last.kind === "Position") return wake(n + 1, "Merge");
   if (drafts(last)) return wake(n + 1, "Respond");
   // The Respond steps on the last draft.
-  const drafted = steps.findLastIndex(drafts), responds = n - 1 - drafted, ready = answers[n - 1].every((answer) => answer.kind === "ready");
-  if (ready && canConfirm(folder, round, n)) return { action: "land", draft, digest: answers[drafted][0].digest };
+  const drafted = steps.findLastIndex(drafts), responds = n - 1 - drafted, talking = answers[n - 1].some((answer) => answer.kind === "post");
+  if (!talking && canConfirm(folder, round, n)) return { action: "land", draft, digest: answers[drafted][0].digest };
   if (posted >= MAX_DRAFTS) return { action: "stalled", reason: "eight drafts without agreement" };
-  if (!ready && responds < MAX_RESPONDS) return wake(n + 1, "Respond");
+  if (talking && responds < MAX_RESPONDS) return wake(n + 1, "Respond");
   return wake(n + 1, responds > 1 && responds < MAX_RESPONDS ? "Revise" : "Settle");
 }
 export function nextStep(folder, members) {
@@ -453,7 +460,13 @@ export function continueRound(folder) {
 
 // --- commands ---------------------------------------------------------------------
 
-const answered = (command, n) => wrong(command, `you have answered step ${n}`, "end your turn");
+// Refuses a second answer to a step, saying what the recorded one does.
+function requireUnanswered({ folder, round, n, step, seat }, command) {
+  const answer = answerOf(folder, n, seat);
+  if (!answer) return;
+  const does = SAYS[answer.kind] ?? (step.kind === "Respond" ? `is a message: it does not ${canConfirm(folder, round, n) ? "confirm the draft" : "ask for the next draft"}` : "is a message");
+  wrong(command, `step ${n} takes one answer, and yours ${does}. This command recorded nothing`, "end your turn");
+}
 // The turn a command answers: the round, the step `--step` names, which is the round's last, and the seat `--role` names,
 // which has not answered it.
 function turnOf(args, command) {
@@ -466,16 +479,17 @@ function turnOf(args, command) {
   if (n > steps.length) wrong(command, `step ${n} has not begun`, "give --step the number your assignment states");
   if (n < steps.length) wrong(command, `step ${n} is over`, "end your turn");
   if (!step.seats.includes(seat)) wrong(command, `${seat} has no turn in step ${n}, ${step.kind}`, "end your turn");
-  if (answerOf(folder, n, seat)) answered(command, n);
-  return { folder, round, n, step, seat };
+  const turn = { folder, round, n, step, seat };
+  requireUnanswered(turn, command);
+  return turn;
 }
-// Records a seat's answer, its last write: only one is ever recorded.
-function record({ folder, n, seat }, command, first, message = "") {
-  const path = answerPath(folder, n, seat);
+// Records a seat's answer, its last write: only one is ever recorded. `more` is a line to print after it.
+function record(turn, command, first, message = "", more = "") {
+  const { folder, n, seat } = turn, path = answerPath(folder, n, seat);
   writeWhole(path, (scratch) => writeFileSync(scratch, Buffer.concat([Buffer.from(`${first}\n`), Buffer.from(message)])), (scratch) => {
-    try { linkSync(scratch, path); } catch (error) { if (error.code === "EEXIST") answered(command, n); throw error; }
+    try { linkSync(scratch, path); } catch (error) { if (error.code === "EEXIST") requireUnanswered(turn, command); throw error; }
   });
-  process.stdout.write(`step ${n} answered: end your turn\n`);
+  process.stdout.write(`step ${n} answered: end your turn\n${more}`);
 }
 // The message `--body` gives: the bytes of the file it names, against the process directory, or of standard input for `-`.
 function messageOf(args, command) {
@@ -498,14 +512,14 @@ function requireChecks({ round, step, seat }, command, accepted, run) {
 }
 // Freezes the secretary's draft and map as the round's next posted draft, once `accept` lets the copy through, and returns
 // the copy's digest. A copy already at its path is of a post interrupted before its answer, which nobody has read.
-async function freeze({ folder, round, n, seat }, command, accept) {
-  const { draft, map } = pathsOf(folder), posted = postedDraft(folder, round.steps.filter(drafts).length), scratch = scratchOf(posted);
+async function freeze(turn, command, accept) {
+  const { folder, round } = turn, { draft, map } = pathsOf(folder), posted = postedDraft(folder, round.steps.filter(drafts).length), scratch = scratchOf(posted);
   for (const [what, path] of [["draft", draft], ["map", map]]) if (!existsSync(path)) wrong(command, `no ${what} at ${path}`, "write it there, and run the command again");
   const copying = (action) => { try { action(); } catch (error) { if (error instanceof RpError) throw error; fail(`cannot copy ${draft} to ${posted}: ${error.message}`); } };
   try {
     copying(() => { mkdirSync(dirname(posted), { recursive: true }); copyWhole(draft, scratch); copyWhole(map, join(scratch, "map.md")); });
     await accept(scratch);
-    if (answerOf(folder, n, seat)) answered(command, n);
+    requireUnanswered(turn, command);
     const digest = digestOf(scratch);
     copying(() => { rmSync(posted, { recursive: true, force: true }); renameSync(scratch, posted); });
     return digest;
@@ -518,7 +532,8 @@ async function cmdPost(args, publishable) {
   // A review's checks are assigned in its Position alone, whatever their outcome the members' to judge.
   if (turn.step.kind === "Position") requireChecks(turn, command, OUTCOMES, "run in your worktree");
   const message = messageOf(args, command);
-  if (!drafts(turn.step)) return record(turn, command, "post", message);
+  if (!drafts(turn.step)) return record(turn, command, "post", message, turn.step.kind === "Respond" && !canConfirm(turn.folder, turn.round, turn.n)
+    ? "Your post asks for discussion. To ask for the next draft, run `council redraft` when you next answer this draft.\n" : "");
   const digest = await freeze(turn, command, async (draft) => {
     const reason = args.open ? null : await publishable(turn.folder, draft);
     if (reason) wrong(command, `the draft cannot be published: ${reason}`, `correct it in ${pathsOf(turn.folder).draft}, and run the command again`);
@@ -526,15 +541,28 @@ async function cmdPost(args, publishable) {
   record(turn, command, `${args.open ? "open" : "post"} ${digest}`, message);
 }
 
-function cmdReady(args) {
-  const command = "council ready", turn = turnOf(args, command), { folder, round, step } = turn;
+// The turn of a member that answers a draft without a message: with `council confirm` in a step that can confirm it, and
+// with `council redraft` in any other Respond step.
+function agreeingTurnOf(args, command) {
+  const turn = turnOf(args, command), { folder, round, n, step } = turn, confirms = command === "council confirm";
   if (step.kind !== "Respond") wrong(command, `${step.kind} is answered with a message`, `run node rp.mjs ${COUNCIL_COMMANDS["council post"].usage}`);
+  if (confirms === canConfirm(folder, round, n)) return turn;
+  return confirms ? wrong(command, "this draft cannot be confirmed", "run council redraft once the thread holds every change you want, or post what it still lacks")
+    : wrong(command, "this draft can be confirmed", "in this step, confirm the draft as written or post the changes you want");
+}
+function cmdConfirm(args) {
+  const command = "council confirm", turn = agreeingTurnOf(args, command), { folder, round } = turn;
   requireChecks(turn, command, ["passed"], `in the pipeline folder of your worktree, replace the artifact and its supporting folder with a copy of what ${join(postedDraft(folder, round.steps.filter(drafts).length), "files")} holds, then run`);
-  record(turn, command, "ready");
+  record(turn, command, "confirm");
+}
+function cmdRedraft(args) {
+  const command = "council redraft";
+  record(agreeingTurnOf(args, command), command, "redraft");
 }
 
 export const COUNCIL_COMMANDS = {
   "council post": { run: cmdPost, usage: "council post <council folder> --role <seat> --step <n> --body <file | -> [--open]",
     options: { "--role": "value", "--step": "value", "--body": "value", "--open": "flag" } },
-  "council ready": { run: cmdReady, usage: "council ready <council folder> --role <seat> --step <n>", options: { "--role": "value", "--step": "value" } },
+  "council confirm": { run: cmdConfirm, usage: "council confirm <council folder> --role <seat> --step <n>", options: { "--role": "value", "--step": "value" } },
+  "council redraft": { run: cmdRedraft, usage: "council redraft <council folder> --role <seat> --step <n>", options: { "--role": "value", "--step": "value" } },
 };
