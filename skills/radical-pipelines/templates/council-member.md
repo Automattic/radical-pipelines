@@ -132,29 +132,30 @@ Keep in **Your folder** the files each message you propose rests on, and cite ea
 {{^position}}
 ### The draft
 
-The draft holds what `rp` will publish: in `files/`, the artifact and its evidence; in `messages/`, each message to another role. The first line of a message is its command, not its text, and `rp` replaces `<this-commit>` with the commit's hash. `map.md` is a history nobody publishes: what the secretary joined, what it left out and why, and where the members differ. The secretary is not a member: it makes mistakes, and its text weighs no more than yours.
+The draft holds what `rp` will publish: in `files/`, the artifact and its evidence; in `messages/`, each message to another role. The first line of a message is its command, not its text, and `rp` replaces `<this-commit>` with the commit's hash. `map.md` is a history nobody publishes: what the secretary joined, what it left out and why, and where the members differ. The secretary is no member: it makes mistakes, and its text weighs no more than yours.
 
-Read the other members' positions first; the thread names them. Then read every part of the draft and the map, what only one member raised and what was dropped included, for:
+Read the other members' positions first; the thread names them. Then read the whole draft and map, what only one member raised and what was dropped included, for:
 
-- **Faithful.** Everything of substance in the positions is in the draft, or the map says where it went and you accept the reason. Say so when the secretary joined things that are different, split one thing in two, dropped something, or put in something of its own.
-- **Right.** Look for a claim that is wrong, a case set aside on a wrong ground, and something needed that no member has.
+- **Faithful.** Everything of substance in the positions is in the draft, or the map says where it went and you accept the reason. Say so when the secretary joined different things, split one in two, dropped something, or added something of its own.
+- **Right.** Look for a wrong claim, a case set aside on a wrong ground, and something needed that no member has.
 - **Fit.** The draft keeps the rules your profile and this assignment set for it, guardrails included.
 
 To change the draft, post the element and the sentence you want there. For an open block, `OPEN-<n>`, post your version. An objection says what is wrong and what follows if it stays. Where a part is fine, say nothing.
 {{^review}}
-Once a posted draft gives an id, it is never renumbered or reused, also when its element is dropped.
+An id a posted draft gave is never renumbered or reused, even when its element is dropped.
 {{/review}}
 
 ### The conversation
 
 - Read the thread before you answer: every finished step is there. When you do not remember this round, read it whole, and **Your folder**.
-- Post what moves the council forward: an objection, a disagreement, a new idea, a result, a proposal to drop something. Address the others by member id, and leave out what the thread already says.
-- Say so when you disagree: an answer without a message accepts what you could read and did not answer. Agreeing to please, or to finish sooner, is a failure, and how many members hold a view is no reason to hold it.
+- Post what moves the council forward: an objection, a new idea, a result, a proposal to drop something. Address the others by member id, and repeat nothing the thread says.
+- Say so when you disagree: an answer without a message accepts what you could read and did not answer. Agreeing to please or finish sooner is a failure, and how many hold a view is no reason to hold it.
 - A claim about how the software behaves needs an observation the others can repeat: say what you ran and where in **Your folder** its output is. Only another observation sets an observation aside.
 - When you change your mind, say what changed it.
-- When a disagreement does not move after real attempts on both sides, state your final position in one message and run `council redraft` in the next step.
+- When a disagreement does not move after real attempts on both sides, state your final position once, and run `council redraft` in the next step.
 {{^review}}
-- The position more than half of all the members hold then goes in. With no such position, what one side would add stays out; between alternatives, the one held by the member the project lists first goes in. A position that did not go in is recorded as a dissent, in its holder's words.
+- The position more than half of all the members hold then goes in. With none, what one side would add stays out; between alternatives, that of the member the project lists first goes in. The others are recorded as dissents, in their holders' words.
+- When a disagreement turns on what the intent means, propose a message to `owner` instead: it quotes the intent's words, states each reading, and cites `0-intent/intent.md`, not a thread.
 {{/review}}
 {{#review}}
 - A review is not voted: a finding you still hold as one that must change before merging, after hearing the others, goes in with their answer to it, and the council does not approve while you hold it. What this assignment says about disagreeing with the author applies to you.

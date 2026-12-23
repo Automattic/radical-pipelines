@@ -82,7 +82,7 @@ status: open | approved | resolved | withdrawn | escalated | answered
 opener: <role>
 recipient: <role>
 about: intent | spec | design-doc | implementation
-cites: <thread path | evidence path>
+cites: <thread path | evidence path | intent path>
 ---
 ```
 
@@ -90,7 +90,7 @@ cites: <thread path | evidence path>
 - **Messages** — in the body, each headed `## <role> — <commit>`, written by the opener, the recipient, or, for an owner's answer, by you as `owner`.
 - **Thread folder** — `threads/<n>-<opener>-<recipient>-<about>/`, beside the thread: the files its messages attach, each message's in `<m>/`, `<m>` its number in the thread. `rp thread` copies them there and lists their paths in the message.
 - **Awaits** — an `open` thread awaits its opener when its recipient wrote the last message, and its recipient otherwise.
-- **Status** — the opener closes a review thread `approved` and any other `resolved`, or either `withdrawn`. A reviewer writes again in its approved review thread: a reply opens it, and a close approves it again. `escalated` is only the status of a thread to `owner` about `intent`, which a role opens for a disagreement on what the intent means or demands, citing the thread it comes from, or for evidence that every kind of approach fails an intent goal or constraint, citing that evidence; you close it `answered` once the owner's answer lands (`loop.md` § Owner escalation). Any other disagreement has no status: it resolves inside its thread.
+- **Status** — the opener closes a review thread `approved` and any other `resolved`, or either `withdrawn`. A reviewer writes again in its approved review thread: a reply opens it, and a close approves it again. `escalated` is only the status of a thread to `owner` about `intent`, which a role opens for a disagreement on what the intent means or demands, citing the thread it comes from, or the intent when the members of one council disagree, or for evidence that every kind of approach fails an intent goal or constraint, citing that evidence; you close it `answered` once the owner's answer lands (`loop.md` § Owner escalation). Any other disagreement has no status: it resolves inside its thread.
 - **Review thread** — a thread the reviewer opens to `implementer` about `implementation`. The review is **approved** when its highest-numbered review thread is `approved` and fresh.
 
 ## Councils
