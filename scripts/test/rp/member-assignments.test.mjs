@@ -100,6 +100,18 @@ describe("the assignment of a member of a council", () => {
 
 });
 
+describe("a guardrail named as what every object of the language has", () => {
+  useRepo("origin");
+
+  for (const name of ["constructor", "toString"])
+    it(`is carried as any other: ${name}`, () => {
+      const profiles = ["spec-producer"], guardrails = { [name]: { text: "Verify {member}.", profiles }, suite: { text: "Run it.", profiles, once: true } };
+      pipeline(0, { councils: COUNCILS, guardrails });
+      const lines = apply();
+      for (const id of ["a", "b"]) has(assignmentOf(lines, `spec-producer-${id}`), `### ${name}\n\n- rule: Verify ${id}.\n`);
+    });
+});
+
 describe("the assignments of a council in a repository whose path a shell reads", () => {
   useRepo("a member's repo");
 
@@ -315,6 +327,50 @@ describe("a guardrail that runs once, in a producer council", () => {
     const anew = join(councilFolder("spec-producer", 2), "checks/1");
     assert.equal(textOf(anew), SECOND);
     given(lines, SECOND, anew);
+  });
+
+  it("is given, once its text has changed since its record, as the record holds it: no placeholder in it is expanded again, and one it still holds lists the pipeline facts", () => {
+    // Declares variables, or drops them, as the project's conventions do between two runs.
+    const project = (text, variables) => ({ councils: COUNCILS, ...once(["spec-producer"], text), ...(variables ? { variables } : {}) });
+    const FACTS = `- \`{member}\`: `, own = worktreeAt("demo-spec-a"), textOf = (path) => JSON.parse(readFileSync(join(path, "check.json"), "utf8")).text;
+    // Each case: the text and variables when the first member answers for the check, those the project has afterwards, what
+    // the record says, and whether it still holds a placeholder.
+    const cases = [["Run {variant} in {worktree}.", null, { variant: "suite-new" }, `Run {variant} in ${own}.`, true], ["Run {variant}.", { variant: "suite-old" }, { variant: "suite-new" }, "Run suite-old.", false]];
+    for (const [i, [text, then, now, kept, holds]] of cases.entries()) {
+      if (i) { landRole("spec-producer"); write("0-intent/constraint-1.md", later("spec", "New.\n")); configure(project(text, then)); commitAll("a constraint"); } else pipeline(0, project(text, then));
+      const council = councilFolder("spec-producer", i + 1), given = (lines) => {
+        for (const seat of woken(lines)) { has(assignmentOf(lines, seat), `- rule: ${kept}\n`); lacks(assignmentOf(lines, seat), "suite-new"); assert.equal(assignmentOf(lines, seat).includes(FACTS), holds, seat); }
+      };
+      take(apply(), position);
+      take(apply(), null, specDraft(`${i}.`));
+      let lines = apply();
+      assert.equal(textOf(join(council, "checks/1")), kept);
+      assert.equal(answer(lines, "spec-producer-a", "An objection.\n").status, 0);
+      landRole("spec-producer-a");
+      configure(project(text, now));
+      commitAll("other variables");
+      // The other member in the same step, then the first on the next draft, whose record holds the same text.
+      lines = apply();
+      assert.deepEqual(woken(lines), ["spec-producer-b"]);
+      given(lines);
+      take(lines, agree);
+      take(apply(), agree);
+      take(apply(), null, specDraft(`${i}, again.`));
+      lines = apply();
+      assert.equal(textOf(join(council, "checks/2")), kept);
+      given(lines);
+      outcome(join(council, "checks/2"), "passed");
+      take(lines, agree);
+      assert.ok(apply().includes("land spec-producer"));
+    }
+  });
+
+  it("names each member's own seat where its text does, while the text is the one its record holds", () => {
+    const lines = toRespond();
+    outcome(join(folder(), "checks/1"), "passed");
+    assert.equal(answer(lines, "spec-producer-a", null).status, 0);
+    landRole("spec-producer-a");
+    has(assignmentOf(apply(), "spec-producer-b"), `Run \`suite ${worktreeAt("demo-spec-b")}\`.`);
   });
 
   it("has nothing to run on a draft that holds no file, which can be confirmed", () => {

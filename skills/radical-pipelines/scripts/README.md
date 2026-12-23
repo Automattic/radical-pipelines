@@ -357,7 +357,7 @@ In a council of several members, the first member runs each guardrail marked `on
 - **When.** In a review, in the Position step: `council post` refuses the first member's position until every record of that step has an outcome. In a spec or design doc council, in the first Respond step on a draft that holds files and was posted without `--open`: `council confirm` refuses the first member until every record of that step says `passed`.
 - **On what.** In a review, the review head; in a spec or design doc council, the round's commit with the draft's `files/`.
 - **Not again.** A record that says `passed` stands, in any round of the council, for the same guardrail with the same text on the same files: the same paths, contents, and modes. With no such record, a step that assigns the check makes a new one, or keeps the round's own that has no outcome yet. The files of two review heads are the same when they differ in the reviewer's own threads alone.
-- **One text a round.** Once the first member has answered for a check, its guardrail keeps the text that record holds for the rest of the round, on later drafts and in every member's assignment, whatever `config.json` says since.
+- **One text a round.** Once the first member has answered for a check, its guardrail keeps that text for the rest of the round: when `config.json` comes to give the first member another, later drafts are checked by the record's, and every member's assignment carries it as the record holds it.
 
 A council of one member, and the implementer, carry a guardrail marked `once` as any other.
 

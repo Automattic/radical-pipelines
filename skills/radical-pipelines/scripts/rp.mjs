@@ -1138,11 +1138,11 @@ function unlandedOf(root, tip, branchTip) {
 
 // The guardrails or resources of the pipeline configuration `config` a profile's assignment carries, each as
 // `### <name>` over `- <field>: <text>`, with the text's later lines indented under its first and its placeholders
-// expanded by `expand`.
-function carriedOf(config, key, profile, expand) {
+// expanded by `expand`; one whose text `kept` holds, by name, with that text as it stands.
+function carriedOf(config, key, profile, expand, kept = {}) {
   const field = CARRIED.find(([name]) => name === key)[1];
   return Object.entries(config[key]).filter(([, entry]) => entry.profiles.includes(profile))
-    .map(([name, entry]) => `### ${name}\n\n- ${field}: ${expand(entry.text).split("\n").map((line, i) => i && line ? `  ${line}` : line).join("\n")}`);
+    .map(([name, entry]) => `### ${name}\n\n- ${field}: ${(Object.hasOwn(kept, name) ? expand(kept[name], {}) : expand(entry.text)).split("\n").map((line, i) => i && line ? `  ${line}` : line).join("\n")}`);
 }
 
 // A text with each placeholder that names a pipeline fact or a declared variable replaced by its value in `values`, in
@@ -1297,15 +1297,16 @@ function changedSince(root, folder, tip, input, pinned) {
   return at === -1 ? fail(`no commit of ${tip} holds ${folder}/${input} as its artifact's certification pins it`) : commits[at];
 }
 
-// The pipeline facts of a wake at its turn commit `tip`, and `expand(key)`, which expands the text carried as `key` for it;
-// each placeholder that text keeps is in `keeps[key]`. A secretary's are its council's role's.
+// The pipeline facts of a wake at its turn commit `tip`, and `expand(key)`, which expands the text carried as `key` for it,
+// or by the values it is given instead; each placeholder that text keeps is in `keeps[key]`. A secretary's are its
+// council's role's.
 function factsOf({ root, folder, state: { config } }, wake, tip) {
   const { name, role, profile, member, worktree, branch } = wake;
   // The merge-base is that of the turn commit with the base branch.
   const facts = { "pipeline-slug": basename(folder), role: profile === SECRETARY ? role.name : name, profile: role.profile, member: member?.id ?? "", worktree, branch, "merge-base": mergeBaseOf(root, config.baseBranch, tip) };
   const variables = Object.fromEntries(Object.entries(config.variables).map(([variable, template]) => [variable, template.replace(PLACEHOLDER, (_, fact) => facts[fact])]));
   const keeps = {};
-  return { facts, keeps, expand: (key) => (text) => expandText(text, { ...facts, ...variables }, keeps[key] ??= new Set()) };
+  return { facts, keeps, expand: (key) => (text, values = { ...facts, ...variables }) => expandText(text, values, keeps[key] ??= new Set()) };
 }
 
 // The files of a wake's assignment (templates/README.md), each as [path, contents]: the assignment, at
@@ -1317,11 +1318,10 @@ function assignmentOf(ctx, wake, tip, reviewHead, step = null) {
   const { role, member, turn, worktree, gitDir } = wake, secretary = wake.profile === SECRETARY;
   const at = (path) => join(worktree, folder, path);
 
-  // The carried texts, expanded for the role: a guardrail's as the round keeps it, else as the configuration has it.
-  const { facts, keeps, expand } = factsOf(ctx, wake, tip);
-  const guardrails = Object.fromEntries(Object.entries(config.guardrails).map(([name, entry]) => [name, { ...entry, text: step?.applied.texts[name] ?? entry.text }]));
+  // The carried texts, expanded for the role, but for a guardrail's that the round keeps, expanded already for its record.
+  const { facts, keeps, expand } = factsOf(ctx, wake, tip), kept = step?.applied.texts;
   const carried = {
-    guardrails: carriedOf({ guardrails }, "guardrails", role.profile, expand("guardrails")),
+    guardrails: carriedOf(config, "guardrails", role.profile, expand("guardrails"), kept),
     resources: carriedOf(config, "resources", role.profile, expand("resources")),
     "commit-format": config.commitFormat === null ? "An imperative subject line." : expand("commit-format")(config.commitFormat),
     brief: member?.brief ? expand("brief")(member.brief) : "",
