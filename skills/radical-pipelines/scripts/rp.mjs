@@ -1238,27 +1238,20 @@ const reviews = (role) => role.profile === "reviewer";
 const branchOfRole = (pipelineBranch, role) => reviews(role) ? `${pipelineBranch}-review` : pipelineBranch;
 // A role's supporting folder, from the pipeline folder.
 const supportingOf = (artifact) => artifact.path.slice(0, -".md".length);
-// The role a frontier entry other than `malformed` wakes: the reviewer, or the owner of the artifact it names.
-function rolesWoken(entry) {
-  if (entry.action === "review") return [roleFor("reviewer")];
-  const phase = PHASES.find((each) => each.name === entry.target);
-  return phase && ["produce", "respond"].includes(entry.action) ? [roleFor(phase.owner)] : [];
+// The name of the role a frontier entry wakes: the reviewer, or the owner of the artifact it names; null for one that wakes
+// nobody, or that names a malformed file, whose repair is of each role that writes it (§ repairOf).
+function roleWoken({ action, target }) {
+  if (action === "review") return "reviewer";
+  return ["produce", "respond"].includes(action) ? PHASES.find((phase) => phase.name === target).owner : null;
 }
-
-// The turn the frontier gives a role: a producer's or the implementer's mode, the threads awaiting it, the changed
-// inputs of its artifact, and the frontier entries of the malformed files it writes; null when no entry wakes it. A
-// frontier naming malformed files wakes only the roles that write one, a producer or the implementer in Respond.
-function turnOf(state, entries, role) {
-  const turn = (mode, entry = {}) => ({ mode, threads: entry.threads ?? [], changed: entry.changed ?? [], malformed: [] });
-  if (entries[0].action === "malformed") {
-    const malformed = entries.filter((entry) => writes(role, entry.target));
-    return malformed.length ? { ...turn("Respond"), malformed } : null;
-  }
-  const entry = entries.find((each) => rolesWoken(each).some((woken) => woken.name === role.name));
-  if (!entry) return null;
-  if (reviews(role)) return turn(null, entry);
-  return turn(entry.action === "respond" ? "Respond" : role.phase === IMPLEMENTATION.n ? "Implement" : "Produce", entry);
+// The turn a frontier entry gives the role it wakes: a producer's or the implementer's mode, the threads awaiting it, and
+// the changed inputs of its artifact or of the review.
+function turnOf(role, { action, threads, changed = [] }) {
+  const mode = reviews(role) ? null : action === "respond" ? "Respond" : role.phase === IMPLEMENTATION.n ? "Implement" : "Produce";
+  return { mode, threads, changed, malformed: [] };
 }
+// The turn that repairs the malformed files whose frontier entries are `malformed`.
+const repairOf = (malformed) => ({ mode: "Respond", threads: [], changed: [], malformed });
 
 // The ids of the members who gave the last review of the review thread `thread`: those its certification names, or else those
 // the turn record holds for the commit that review names. When neither says, a council of one is taken to have given it,
@@ -1735,7 +1728,7 @@ async function planOf(ctx) {
   };
   // A step of a round: each seat that answers it. Opening the round places every seat.
   const step = (round) => {
-    const { role, members, next, opening, head } = round, turn = turnOf(state, [round.frontier], role);
+    const { role, members, next, opening, head } = round, turn = turnOf(role, round.frontier);
     for (const id of [...members, SECRETARY]) {
       const name = roleNameOf(role.name, id), answers = next.seats.includes(name), secretary = id === SECRETARY;
       if (!answers && !opening) continue;
@@ -1745,26 +1738,31 @@ async function planOf(ctx) {
     plan.round = round;
   };
 
-  if (rejected.length && entries[0].action !== "escalate") await alone(reviewer, { mode: "Respond", threads: [], changed: [], malformed: rejected }, true);
-  const dispatched = ROLES.filter((role) => !(rejected.length && reviews(role)));
-  if (open) { if (dispatched.includes(open.role)) step({ ...open, head: { review: reviews(open.role), commit: open.commit } }); }
-  else for (const role of dispatched) {
-    const turn = turnOf(state, entries, role), entry = entries[0];
-    if (!turn) continue;
-    if (malformed || !isCouncil(config, role.profile)) { await alone(role, turn); continue; }
-    const members = idsOf(config, role.profile);
-    step({ role, members, frontier: entry, tip, folder: newRoundFolder(join(councilsFolderOf(ctx, config), role.name)), next: firstStep(role.name, members), opening: true,
-      head: reviews(role) ? await reviewHead() : { review: false, commit: tip } });
+  if (rejected.length && entries[0].action !== "escalate") await alone(reviewer, repairOf(rejected), true);
+  const role = open ? open.role : roleNamed(roleWoken(entries[0])), free = (each) => !(rejected.length && reviews(each));
+  if (malformed) {
+    for (const writer of ROLES.filter(free)) {
+      const files = entries.filter((entry) => writes(writer, entry.target));
+      if (files.length) await alone(writer, repairOf(files));
+    }
+    plan.fix = entries.filter((entry) => !ROLES.some((writer) => writes(writer, entry.target)));
+  } else if (role && free(role)) {
+    if (open) step({ ...open, head: { review: reviews(role), commit: open.commit } });
+    else if (!isCouncil(config, role.profile)) await alone(role, turnOf(role, entries[0]));
+    else {
+      const members = idsOf(config, role.profile);
+      step({ role, members, frontier: entries[0], tip, folder: newRoundFolder(join(councilsFolderOf(ctx, config), role.name)), next: firstStep(role.name, members), opening: true,
+        head: reviews(role) ? await reviewHead() : { review: false, commit: tip } });
+    }
   }
-  if (malformed) plan.fix = entries.filter((entry) => !ROLES.some((role) => writes(role, entry.target)));
   plan.started = phasesOf(plan.wakes).filter((n) => !record.woke.includes(n));
   return plan;
 }
 // The phases of the woken roles, ascending.
-// What a plan does to worktrees and branches (§ actionLines), nothing yet: `next`, `start`, and `close` each fill in theirs.
-const noActions = () => ({ removals: [], branches: [], creations: [], moves: [], councils: null, closing: [] });
 const phasesOf = (wakes) => [...new Set(wakes.map((wake) => wake.role.phase))].sort((a, b) => a - b);
 
+// What a plan does to worktrees and branches (§ actionLines), nothing yet: `next`, `start`, and `close` each fill in theirs.
+const noActions = () => ({ removals: [], branches: [], creations: [], moves: [], councils: null, closing: [] });
 // The lines of what a plan does to worktrees and branches: the hooks to fire before applying it, its actions in the
 // order applying carries them out, and the hooks to fire after. A branch names its hooks only with the role it is for.
 // The `closing` removals come after every other action. A member's worktree is on no branch: its line names the commit it
