@@ -1506,15 +1506,20 @@ function recordedTurnOf(root, record, name) {
   return { turn, tip, holds: Boolean(tip && commitOf(root, turn.commit) && isAncestor(root, turn.commit, tip)) };
 }
 
-// The worktree the turn record gives to the member `name` of a council of several, or null when Git records none there.
-// It is moved and removed with whatever it holds, so one whose folder is missing, that is no worktree of its own, or that
-// has a branch checked out stops `command`.
-function memberWorktreeOf(root, record, name, command) {
+// The mark of the worktree made for the member `name` of a council of several: a file of its private git directory, which
+// goes when the worktree goes, naming the pipeline branch and the member.
+const markPath = (gitDir) => join(gitDir, "rp-member"), markOf = (pipelineBranch, name) => `${pipelineBranch} ${name}\n`;
+// The worktree of the member `name` of a council of several: the one the turn record gives it, while it carries its mark;
+// null when none is there, or someone else's. It is moved and removed with whatever it holds, so one whose folder is
+// missing, that is no worktree of its own, or that has a branch checked out stops `command`.
+function memberWorktreeOf(root, pipelineBranch, record, name, command) {
   const path = record.turns[name]?.worktree, held = path && worktreesOf(root).find((each) => each.path && realOf(each.path).real === path);
   if (!held) return null;
   if (!existsSync(path)) fail(`the worktree of ${name} is missing: ${path}: restore it, or run git worktree prune`);
-  if (held.branch) fail(`${command}: ${path}, the worktree of ${name}, has ${held.branch} checked out, and a member's is on no branch: remove that worktree, then plan again`);
   if (!lstatOf(join(path, ".git"))) fail(`${command}: ${path}, the worktree of ${name}, holds no .git: remove it and run git worktree prune, then plan again`);
+  const mark = markPath(gitDirOf(path));
+  if (!lstatOf(mark)?.isFile() || readFileSync(mark, "utf8") !== markOf(pipelineBranch, name)) return null;
+  if (held.branch) fail(`${command}: ${path}, the worktree of ${name}, has ${held.branch} checked out, and a member's is on no branch: remove that worktree, then plan again`);
   return path;
 }
 
@@ -1696,10 +1701,10 @@ async function planOf(ctx) {
     plan.creations.push({ role: { name }, branch, path, gitDir });
     return { worktree: path, branch, gitDir };
   };
-  // A member's seat: its worktree at the round's commit, on no branch, returned to it when the round opens. What the turn
-  // record does not give to the member is never taken for its worktree: it stops the plan, before anything is recorded.
+  // A member's seat: its worktree at the round's commit, on no branch, returned to it when the round opens. What is
+  // at its path and is not the member's (§ memberWorktreeOf) stops the plan, before anything is recorded.
   const memberSeat = (role, name, id, { head, opening }) => {
-    const branch = branchOfRole(pipelineBranch, role), held = memberWorktreeOf(root, record, name, "next");
+    const branch = branchOfRole(pipelineBranch, role), held = memberWorktreeOf(root, pipelineBranch, record, name, "next");
     if (held && opening) plan.moves.push({ role: { name }, path: held, head });
     if (held) return { worktree: held, branch, gitDir: gitDirOf(held) };
     const path = memberPathOf(main, config, pipelineBranch, role, id);
@@ -1845,7 +1850,8 @@ async function applyActions(root, plan, act, pipelineBranch) {
       gitText(root, ["worktree", "add", "--quiet", ...(branch ? [path, branch] : ["--detach", path, commitOfHead(root, head)])]);
       if (gitDirOf(path) !== gitDir) fail(`its private git directory is ${gitDirOf(path)}, not ${gitDir}`);
       if (branch) return;
-      // A member's is the pipeline's from here on: until Git has made it, what is at its path is someone else's.
+      // A member's is the pipeline's once Git has made it and it is marked and recorded: what is at its path before is not.
+      writeFileSync(markPath(gitDir), markOf(pipelineBranch, role.name));
       const record = readRecord(root, pipelineBranch);
       writeRecord(root, pipelineBranch, { ...record, turns: { ...record.turns, [role.name]: { worktree: path, commit: plan.round.commit, round: plan.round.folder } } });
     });
@@ -2040,7 +2046,7 @@ function closingOf(args) {
     if (!plan.branches.some(({ branch }) => branch === turn.branch) && allLanded(root, tip, turn, recorded.tip)) plan.branches.push({ branch: turn.branch, action: "delete" });
   }
   for (const name of Object.keys(record.turns).filter((each) => !record.turns[each].branch && parseRole(each).seat !== SECRETARY)) {
-    const path = memberWorktreeOf(root, record, name, "close");
+    const path = memberWorktreeOf(root, pipelineBranch, record, name, "close");
     if (path) plan.removals.push({ role: { name }, path, disposable: true });
   }
   if (record.councils && existsSync(record.councils))

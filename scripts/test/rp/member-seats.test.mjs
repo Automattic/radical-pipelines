@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
@@ -184,6 +184,76 @@ describe("the seats of a council of several members", () => {
     assert.equal(hold("spec-producer", SPEC_DRAFT), "hook phase-completed 1\n");
     close("--apply");
     assert.equal(readFileSync(join(moved, "work.txt"), "utf8"), "work\n");
+  });
+
+  it("are the pipeline's while they carry its mark: where a close stopped half-way after it removed one, another pipeline's member keeps its worktree when the close is run again", () => {
+    pipeline(0, { councils: { "spec-producer": [member("a-spec-b"), member("b")] } });
+    apply();
+    const theirs = worktreeAt("demo-spec-a-spec-b"), locked = worktreeAt("demo-spec-b");
+    git(root, "worktree", "lock", locked);
+    const stopped = run("close", abs(PIPELINE), "--branch", "demo", "--apply");
+    assert.equal(stopped.status, 1);
+    assert.match(stopped.stderr, /remove-worktree .*demo-spec-b: /);
+    assert.deepEqual([existsSync(theirs), record().turns["spec-producer-a-spec-b"].worktree], [false, theirs]);
+    git(root, "worktree", "add", "--quiet", "-b", "demo-spec-a", worktreeAt("other"));
+    const other = run("next", join(worktreeAt("other"), PIPELINE), "--apply");
+    assert.equal(other.status, 0, other.stderr);
+    put(join(theirs, "work.txt"), "work\n");
+    git(root, "worktree", "unlock", locked);
+    assert.deepEqual(close("--apply").filter((line) => line.startsWith("remove-worktree ")), [`remove-worktree spec-producer-b ${locked}`]);
+    assert.deepEqual([readFileSync(join(theirs, "work.txt"), "utf8"), existsSync(turnRecord())], ["work\n", false]);
+  });
+
+  for (const [what, on] of [["detached", ["--detach"]], ["on a branch", ["-b", "side"]]])
+    it(`are the pipeline's while they carry its mark: a person's worktree, ${what}, put where one was is not cleaned by next, which stops until it is moved, nor removed by close`, () => {
+      pipeline(0, { councils: COUNCILS });
+      const seat = wakeOf(apply(), "spec-producer-a").worktree, moved = worktreeAt("theirs"), work = () => readFileSync(join(seat, "work.txt"), "utf8");
+      const theirs = () => { git(root, "worktree", "add", "--quiet", ...on, seat); put(join(seat, "work.txt"), "work\n"); };
+      // Next, when a round opens and in the middle of it: the record gives the path to the member in both.
+      hold("spec-producer", SPEC_DRAFT);
+      write("0-intent/constraint-1.md", withFrontmatter({ target: "spec" }, "New.\n"));
+      commitAll("a constraint");
+      rmSync(seat, { recursive: true });
+      git(root, "worktree", "prune");
+      theirs();
+      for (const args of [[], ["--apply"], ["--apply"]]) {
+        const out = run("next", abs(PIPELINE), ...args);
+        assert.deepEqual([out.status, out.stdout], [1, ""]);
+        assert.match(out.stderr, /something is at .*demo-spec-a, where the worktree of spec-producer-a goes: move or remove it/);
+      }
+      git(root, "worktree", "move", seat, moved);
+      assert.deepEqual(woken(apply()), ["spec-producer-a", "spec-producer-b"]);
+      git(root, "worktree", "remove", "--force", seat);
+      git(root, "worktree", "move", moved, seat);
+      assert.match(run("next", abs(PIPELINE), "--apply").stderr, /something is at .*demo-spec-a, /);
+      assert.deepEqual(close("--apply").filter((line) => line.startsWith("remove-worktree ")), [`remove-worktree spec-producer-b ${worktreeAt("demo-spec-b")}`]);
+      assert.deepEqual([work(), existsSync(turnRecord())], ["work\n", false]);
+    });
+
+  it("are no member's when their making stopped before the mark: next stops, naming the path, as often as it runs, and makes them once it is cleared; close leaves them", () => {
+    pipeline(0, { councils: COUNCILS });
+    const seat = worktreeAt("demo-spec-b"), hook = abs(".git/hooks/post-checkout");
+    // A folder in the mark's place, made as Git makes the worktree, keeps the mark from being written.
+    const failing = () => { writeFile(".git/hooks/post-checkout", "#!/bin/sh\ncase \"$PWD\" in *demo-spec-b) mkdir \"$(git rev-parse --git-dir)/rp-member\";; esac\n"); chmodSync(hook, 0o755); };
+    const stops = () => { const out = run("next", abs(PIPELINE), "--apply"); assert.equal(out.status, 1); return out.stderr; };
+    // The first time the record gives the member no worktree, and the second the one it had.
+    for (const before of [() => {}, () => git(root, "worktree", "remove", "--force", seat)]) {
+      before();
+      failing();
+      assert.match(stops(), /rp-member/);
+      rmSync(hook);
+      put(join(seat, "work.txt"), "work\n");
+      for (let i = 0; i < 2; i++) assert.match(stops(), /something is at .*demo-spec-b, where the worktree of spec-producer-b goes: move or remove it/);
+      assert.equal(readFileSync(join(seat, "work.txt"), "utf8"), "work\n");
+      git(root, "worktree", "remove", "--force", seat);
+      assert.deepEqual(woken(apply()), ["spec-producer-a", "spec-producer-b"]);
+    }
+    git(root, "worktree", "remove", "--force", seat);
+    failing();
+    stops();
+    rmSync(hook);
+    close("--apply");
+    assert.deepEqual([existsSync(seat), existsSync(worktreeAt("demo-spec-a")), existsSync(turnRecord())], [true, false, false]);
   });
 
   it("another worktree the record does not give to a member is left as it is", () => {
