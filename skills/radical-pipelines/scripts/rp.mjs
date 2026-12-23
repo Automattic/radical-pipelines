@@ -1838,10 +1838,14 @@ async function applyActions(root, plan, act, pipelineBranch) {
       else if (branch.worktree) gitText(branch.worktree, ["reset", "--quiet", "--keep", target]);
       else gitText(root, ["update-ref", `refs/heads/${branch.branch}`, target, branch.from]);
     });
-  for (const { path, branch, gitDir, head } of plan.creations)
+  for (const { role, path, branch, gitDir, head } of plan.creations)
     await act(`create-worktree ${path}`, () => {
       gitText(root, ["worktree", "add", "--quiet", ...(branch ? [path, branch] : ["--detach", path, commitOfHead(root, head)])]);
       if (gitDirOf(path) !== gitDir) fail(`its private git directory is ${gitDirOf(path)}, not ${gitDir}`);
+      if (branch) return;
+      // A member's is the pipeline's from here on: until Git has made it, what is at its path is someone else's.
+      const record = readRecord(root, pipelineBranch);
+      writeRecord(root, pipelineBranch, { ...record, turns: { ...record.turns, [role.name]: { worktree: path, commit: plan.round.commit, round: plan.round.folder } } });
     });
   // What a member left in its worktree goes, but for the files Git ignores.
   for (const { path, head } of plan.moves)
@@ -1865,10 +1869,10 @@ async function applyPlan(ctx, plan) {
   const opened = round && parseFiles(await readCommit(root, round.tip, folder), `${round.tip}:${folder}`, config, true);
   if (opened?.invalid.length) fail(`next --apply: the round reads the pipeline at ${round.tip}, whose ${opened.invalid[0].path} is malformed: ${opened.invalid[0].reason}: commit its repair, then plan again`);
   if (round?.opening) {
-    // Each member's worktree is recorded before it is made, and the round before its folder is: applying again after an
-    // interruption finds them the pipeline's, and a round without its folder is over.
+    // The members' worktrees the record holds already are this round's before they move, and the round is recorded before its
+    // folder is made: a round without its folder is over.
     round.commit = await act("build the review head", () => commitOfHead(root, round.head));
-    const places = [...plan.creations, ...plan.moves].filter((each) => !each.branch).map(({ role, path }) => [role.name, { worktree: path, commit: round.commit, round: round.folder }]);
+    const places = plan.moves.map(({ role, path }) => [role.name, { worktree: path, commit: round.commit, round: round.folder }]);
     await save({ ...record, folder, turns: { ...record.turns, ...Object.fromEntries(places) } });
   }
   await applyActions(root, plan, act, pipelineBranch);

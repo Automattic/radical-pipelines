@@ -338,7 +338,7 @@ With `--apply`, `next` prints the plan and, unless it names a turn to land or a 
 
 It changes no other ref or worktree, leaves the pipeline branch where it is, changes no file in the pipeline worktree's tree, and starts, messages, or stops no role. A failed action stops it with `rp: next --apply: <action>: <reason>`; the actions before it stay done, and applying again, once the cause is repaired, plans and applies only what remains. An assignment written again for an unchanged turn is byte-identical.
 
-A member's worktree is created only where nothing is: anything at its path stops `next` while it plans, naming the path. Before it moves or removes a member's worktree, `rp` verifies that the turn record gives that path to that member and that no branch is checked out there. A recorded worktree whose folder or `.git` is missing, or that has a branch checked out, stops the command, naming it.
+A member's worktree is created only where nothing is: anything at its path stops `next` while it plans, naming the path, and the turn record gives it to the member once Git has made it. A worktree whose making was interrupted before that is no member's: move or remove it. Before it moves or removes a member's worktree, `rp` verifies that the turn record gives that path to that member and that no branch is checked out there. A recorded worktree whose folder or `.git` is missing, or that has a branch checked out, stops the command, naming it.
 
 ### Rounds
 

@@ -117,7 +117,7 @@ describe("the seats of a council of several members", () => {
     "a folder": () => {},
   };
   for (const [what, make] of Object.entries(others))
-    it(`are not made over ${what}: next stops as often as it runs, recording nothing, and close leaves it`, () => {
+    it(`are not made over ${what}: next stops as often as it runs, recording nothing`, () => {
       pipeline(0, { councils: COUNCILS });
       const other = worktreeAt("demo-spec-b");
       make(other);
@@ -128,10 +128,7 @@ describe("the seats of a council of several members", () => {
         assert.deepEqual([out.status, out.stdout], [1, ""]);
         assert.match(out.stderr, /something is at .*demo-spec-b, where the worktree of spec-producer-b goes/);
       }
-      assert.deepEqual([refs(), existsSync(turnRecord())], [before, false]);
-      assert.deepEqual(close("--apply"), []);
-      assert.equal(readFileSync(join(other, "work.txt"), "utf8"), "work\n");
-      assert.deepEqual(refs(), before);
+      assert.deepEqual([refs(), existsSync(turnRecord()), readFileSync(join(other, "work.txt"), "utf8")], [before, false, "work\n"]);
     });
 
   it("are not made over a member's of another pipeline, whose branch and member give the same path", () => {
@@ -144,6 +141,49 @@ describe("the seats of a council of several members", () => {
     assert.equal(out.status, 1);
     assert.match(out.stderr, /something is at .*demo-spec-a-spec-b, where the worktree of spec-producer-b goes/);
     assert.deepEqual([existsSync(turnRecord("demo-spec-a")), readFileSync(join(theirs, "work.txt"), "utf8")], [false, "work\n"]);
+  });
+
+  // Stops the opening of the spec's round at the seat of member `id`: Git still records a worktree whose folder is gone, and
+  // makes no other in its place until it is pruned.
+  function stopAt(id) {
+    const missing = worktreeAt(`demo-spec-${id}`);
+    git(root, "worktree", "add", "--quiet", "--detach", missing);
+    rmSync(missing, { recursive: true });
+    const out = run("next", abs(PIPELINE), "--apply");
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, new RegExp(`create-worktree .*demo-spec-${id}`));
+    git(root, "worktree", "prune");
+  }
+
+  it("are the pipeline's once Git has made them: where an opening stopped before one, another pipeline's member keeps its worktree through a retry and close", () => {
+    pipeline(0, { councils: { "spec-producer": ["first", "stopped", "a-spec-b", "b"].map((id) => member(id)) } });
+    stopAt("stopped");
+    assert.deepEqual(Object.keys(record().turns), ["spec-producer-first"]);
+    git(root, "worktree", "add", "--quiet", "-b", "demo-spec-a", worktreeAt("other"));
+    const theirs = worktreeAt("demo-spec-a-spec-b"), other = run("next", join(worktreeAt("other"), PIPELINE), "--apply");
+    assert.equal(other.status, 0, other.stderr);
+    put(join(theirs, "work.txt"), "work\n");
+    const again = run("next", abs(PIPELINE), "--apply");
+    assert.equal(again.status, 1);
+    assert.match(again.stderr, /something is at .*demo-spec-a-spec-b, where the worktree of spec-producer-a-spec-b goes/);
+    assert.deepEqual(close("--apply").filter((line) => line.startsWith("remove-worktree ")), [`remove-worktree spec-producer-first ${worktreeAt("demo-spec-first")}`]);
+    assert.equal(readFileSync(join(theirs, "work.txt"), "utf8"), "work\n");
+  });
+
+  it("are the pipeline's once Git has made them: a person's worktree put where an opening stopped is not cleaned, and the round opens once it is moved", () => {
+    pipeline(0, { councils: COUNCILS });
+    stopAt("a");
+    const seat = worktreeAt("demo-spec-b"), moved = worktreeAt("theirs");
+    git(root, "worktree", "add", "--quiet", "--detach", seat);
+    put(join(seat, "work.txt"), "work\n");
+    const out = run("next", abs(PIPELINE), "--apply");
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /something is at .*demo-spec-b, where the worktree of spec-producer-b goes/);
+    git(root, "worktree", "move", seat, moved);
+    assert.deepEqual(woken(apply()), ["spec-producer-a", "spec-producer-b"]);
+    assert.equal(hold("spec-producer", SPEC_DRAFT), "hook phase-completed 1\n");
+    close("--apply");
+    assert.equal(readFileSync(join(moved, "work.txt"), "utf8"), "work\n");
   });
 
   it("another worktree the record does not give to a member is left as it is", () => {
