@@ -8,7 +8,7 @@ import { afterEach, describe, it } from "node:test";
 import { parseThread } from "../../../skills/radical-pipelines/scripts/rp.mjs";
 import {
   P, PIPELINE, REVIEW, RP, TO_OWNER, TO_SPEC,
-  abs, apply, check, commitAll, commitIn, frontier, git, ignore, landRole, laneWorktree, pipeline, plan, read, remove, root, thread, useRepo, wakeOf, write, writeFile,
+  abs, apply, check, commitAll, commitIn, frontier, git, ignore, landRole, pipeline, plan, read, remove, root, thread, useRepo, wakeOf, worktreeAt, write, writeFile,
 } from "./fixture.mjs";
 
 const head = (at = root) => git(at, "rev-parse", "HEAD").trim();
@@ -60,13 +60,13 @@ describe("rp thread", () => {
       write("threads/6-spec-producer-owner-intent.md", "a malformed thread of another role\n");
       write("threads/notes.md", "no thread\n");
       assert.equal(open("implementer", "design-doc", FINDINGS), "threads/7-implementer-design-doc-producer-design-doc.md");
-      assert.equal(open("reviewer-default", "implementation", FINDINGS), "threads/8-reviewer-default-implementer-implementation.md");
+      assert.equal(open("reviewer", "implementation", FINDINGS), "threads/8-reviewer-implementer-implementation.md");
       for (const rel of ["threads/6-spec-producer-owner-intent.md", "threads/notes.md"]) remove(rel);
       commitAll("threads");
       assert.deepEqual(check().threads.map(({ path, status, opener, recipient, about, awaits }) => [path, status, opener, recipient, about, awaits]), [
         [first, "open", "implementer", "spec-producer", "spec", "spec-producer"],
         ["threads/7-implementer-design-doc-producer-design-doc.md", "open", "implementer", "design-doc-producer", "design-doc", "design-doc-producer"],
-        ["threads/8-reviewer-default-implementer-implementation.md", "open", "reviewer-default", "implementer", "implementation", "implementer"],
+        ["threads/8-reviewer-implementer-implementation.md", "open", "reviewer", "implementer", "implementation", "implementer"],
       ]);
     });
 
@@ -118,15 +118,15 @@ describe("rp thread", () => {
 
     it("each reads byte for byte as given, level-3 headings, lists, and fenced code holding ## lines included, after an open, a reply, and a close", () => {
       pipeline(3);
-      const path = open("reviewer-default", "implementation", BODY);
-      assert.equal(read(path), `---\nstatus: open\nopener: reviewer-default\nrecipient: implementer\nabout: implementation\n---\n\n## reviewer-default — ${head()}\n\n${BODY}`);
+      const path = open("reviewer", "implementation", BODY);
+      assert.equal(read(path), `---\nstatus: open\nopener: reviewer\nrecipient: implementer\nabout: implementation\n---\n\n## reviewer — ${head()}\n\n${BODY}`);
       let before = read(path);
       reply("implementer", path, BODY);
       assert.equal(read(path), `${before}\n\n## implementer — ${head()}\n\n${BODY}`);
       before = read(path);
-      close("reviewer-default", path, "approved", BODY);
-      assert.equal(read(path), `${before.replace("status: open", "status: approved")}\n\n## reviewer-default — ${head()}\n\n${BODY}`);
-      assert.deepEqual(parseThread(path.slice("threads/".length), readFileSync(abs(P(path)))).messages.map((each) => each.author), ["reviewer-default", "implementer", "reviewer-default"]);
+      close("reviewer", path, "approved", BODY);
+      assert.equal(read(path), `${before.replace("status: open", "status: approved")}\n\n## reviewer — ${head()}\n\n${BODY}`);
+      assert.deepEqual(parseThread(path.slice("threads/".length), readFileSync(abs(P(path)))).messages.map((each) => each.author), ["reviewer", "implementer", "reviewer"]);
     });
 
     it("are refused, writing nothing, when the grammar would read one as holding a message heading or as hiding the next", () => {
@@ -158,8 +158,8 @@ describe("rp thread", () => {
 
   describe("refuses each wrong use, saying what was wrong and what to run instead, and changes no file", () => {
     const F = () => abs(PIPELINE), T = (n) => abs(P(`threads/${n}`));
-    const AWAITS_SPEC = "1-design-doc-producer-spec-producer-spec.md", AWAITS_REVIEWER = "2-reviewer-default-implementer-implementation.md";
-    const CLOSED = "3-implementer-design-doc-producer-design-doc.md", TO_THE_OWNER = "4-spec-producer-owner-intent.md", REJECTED = "5-reviewer-default-implementer-implementation.md";
+    const AWAITS_SPEC = "1-design-doc-producer-spec-producer-spec.md", AWAITS_REVIEWER = "2-reviewer-implementer-implementation.md";
+    const CLOSED = "3-implementer-design-doc-producer-design-doc.md", TO_THE_OWNER = "4-spec-producer-owner-intent.md", REJECTED = "5-reviewer-implementer-implementation.md";
     // [what, the arguments, what was wrong, what to run instead, and the standard input when not a body]
     const uses = [
       ["an unknown subcommand", () => ["thread", "shut", F(), "--role", "implementer"], /^rp: thread: unknown subcommand: shut$/m, /^ {2}node rp\.mjs thread close <pipeline folder>/m],
@@ -168,28 +168,29 @@ describe("rp thread", () => {
         /^usage: node rp\.mjs thread open <pipeline folder> --role <role> --about <spec \| design-doc \| implementation> --body <file \| -> \[--evidence <file \| folder>\]\.\.\.$/m],
       ["a missing argument", () => ["thread", "reply", F(), "--role", "spec-producer", "--thread", T(AWAITS_SPEC)], /^rp: thread reply: missing --body <file \| ->$/m, /^usage: node rp\.mjs thread reply /m],
       ["a missing pipeline folder", () => ["validate", "--role", "implementer"], /^rp: validate: missing <pipeline folder>$/m, /^usage: node rp\.mjs validate <pipeline folder> --role <role> \[--file <path>\]$/m],
-      ["a --role that names no role", () => ["thread", "open", F(), "--role", "reviewer", "--about", "implementation", "--body", "-"], /^rp: thread open: --role names a role, <profile>\[-<lane>\]: reviewer$/m, /^usage: /m],
+      ["a --role that names no role", () => ["thread", "open", F(), "--role", "orchestrator", "--about", "implementation", "--body", "-"], /^rp: thread open: --role names no role: orchestrator$/m, /^usage: /m],
       ["a --thread outside the pipeline's threads", () => ["thread", "reply", F(), "--role", "spec-producer", "--thread", abs("src/app.js"), "--body", "-"],
         /^rp: thread reply: no thread file of \.pipelines\/demo: .*src\/app\.js$/m, /^give --thread a thread file in \.pipelines\/demo\/threads, as rp thread open prints it$/m],
       ["a --thread naming no file", () => ["thread", "close", F(), "--role", "implementer", "--thread", T("9-implementer-spec-producer-spec.md"), "--status", "withdrawn"],
         /^rp: thread close: no thread file of \.pipelines\/demo: .*9-implementer-spec-producer-spec\.md$/m, /^give --thread a thread file in /m],
       ["a --file none of the role's files", () => ["validate", F(), "--role", "implementer", "--file", abs(P("1-spec/spec.md"))],
-        /^rp: validate: .*1-spec\/spec\.md is no file of implementer, whose files are its artifact or candidate and the threads naming it$/m, /^run rp validate without --file to check them all$/m],
-      ["a --file outside the pipeline folder", () => ["validate", F(), "--role", "reviewer-default", "--file", `threads/${AWAITS_REVIEWER}`],
+        /^rp: validate: .*1-spec\/spec\.md is no file of implementer, whose files are its artifact and the threads naming it$/m, /^run rp validate without --file to check them all$/m],
+      ["a --file outside the pipeline folder", () => ["validate", F(), "--role", "reviewer", "--file", `threads/${AWAITS_REVIEWER}`],
         new RegExp(`^rp: validate: threads/${AWAITS_REVIEWER} lies outside \\.pipelines/demo, as --file resolves against the process directory$`, "m"),
         /^give --file \/.*\/\.pipelines\/demo\/<its path in the pipeline folder>$/m],
-      ["an open by a production lane", () => ["thread", "open", F(), "--role", "spec-producer-a", "--about", "implementation", "--body", "-"],
-        /^rp: thread open: spec-producer-a is a production lane, which opens no thread$/m, /^state it in your candidate: the producer resolves where candidates differ when it consolidates them$/m],
-      ["an escalation by a production lane", () => ["thread", "escalate", F(), "--role", "design-doc-producer-b", "--cites", T(AWAITS_SPEC), "--body", "-"],
-        /^rp: thread escalate: design-doc-producer-b is a production lane, which opens no thread$/m, /^state it in your candidate/m],
+      ["an open by a council's seat", () => ["thread", "open", F(), "--role", "spec-producer-a", "--about", "implementation", "--body", "-"],
+        /^rp: thread open: spec-producer-a is a seat of a council, which writes in no thread and in no pipeline file$/m, /^members speak in their council, with rp council post, and what they confirm is written as the council's role$/m],
+      ["an escalation by a council's seat", () => ["thread", "escalate", F(), "--role", "design-doc-producer-b", "--cites", T(AWAITS_SPEC), "--body", "-"],
+        /^rp: thread escalate: design-doc-producer-b is a seat of a council/m, /^members speak in their council/m],
+      ["a validation by a council's seat", () => ["validate", F(), "--role", "reviewer-a"], /^rp: validate: reviewer-a is a seat of a council/m, /^members speak in their council/m],
       ["an open about the artifact the implementer owns", () => ["thread", "open", F(), "--role", "implementer", "--about", "implementation", "--body", "-"],
         /^rp: thread open: implementer owns implementation$/m, /^open a thread about an artifact you consume: --about spec or design-doc$/m],
       ["an open about the artifact the design-doc-producer owns", () => ["thread", "open", F(), "--role", "design-doc-producer", "--about", "design-doc", "--body", "-"],
         /^rp: thread open: design-doc-producer owns design-doc$/m, /^open a thread about an artifact you consume: --about spec$/m],
       ["an open about the artifact the spec-producer owns", () => ["thread", "open", F(), "--role", "spec-producer", "--about", "spec", "--body", "-"],
         /^rp: thread open: spec-producer owns spec, and consumes the intent alone$/m, /^raise a disagreement on what the intent means or demands with rp thread escalate --cites <thread path \| evidence path> --body <file \| ->$/m],
-      ["an open by a review lane about another artifact than the implementation", () => ["thread", "open", F(), "--role", "reviewer-default", "--about", "spec", "--body", "-"],
-        /^rp: thread open: reviewer-default opens its review about implementation$/m, /^open it with --about implementation; take what the issue means or demands to the owner with rp thread escalate$/m],
+      ["an open by the reviewer about another artifact than the implementation", () => ["thread", "open", F(), "--role", "reviewer", "--about", "spec", "--body", "-"],
+        /^rp: thread open: reviewer opens its review about implementation$/m, /^open it with --about implementation; take what the issue means or demands to the owner with rp thread escalate$/m],
       ["evidence without a message", () => ["thread", "close", F(), "--role", "design-doc-producer", "--thread", T(AWAITS_SPEC), "--status", "withdrawn", "--evidence", EVIDENCE()],
         /^rp: thread close: --evidence attaches files to a message: give --body <file \| ->$/m, /^usage: node rp\.mjs thread close /m],
       ["evidence naming no file or folder", () => ["thread", "reply", F(), "--role", "spec-producer", "--thread", T(AWAITS_SPEC), "--body", "-", "--evidence", join(EVIDENCE(), "absent.log")],
@@ -204,7 +205,7 @@ describe("rp thread", () => {
         /^rp: thread close: --status is approved, resolved, or withdrawn: answered$/m, /^close a review thread --status approved and any other --status resolved when its findings are resolved, or close it --status withdrawn when you drop them$/m],
       ["an approval of a thread other than a review thread", () => ["thread", "close", F(), "--role", "design-doc-producer", "--thread", T(AWAITS_SPEC), "--status", "approved"],
         new RegExp(`^rp: thread close: threads/${AWAITS_SPEC} closes resolved when its findings are resolved, not approved$`, "m"), /^run the same command with --status resolved$/m],
-      ["a review thread closed resolved", () => ["thread", "close", F(), "--role", "reviewer-default", "--thread", T(AWAITS_REVIEWER), "--status", "resolved", "--body", "-"],
+      ["a review thread closed resolved", () => ["thread", "close", F(), "--role", "reviewer", "--thread", T(AWAITS_REVIEWER), "--status", "resolved", "--body", "-"],
         new RegExp(`^rp: thread close: threads/${AWAITS_REVIEWER} closes approved when its findings are resolved, not resolved$`, "m"), /^run the same command with --status approved$/m],
       ["a close of a thread to owner", () => ["thread", "close", F(), "--role", "spec-producer", "--thread", T(TO_THE_OWNER), "--status", "withdrawn"],
         new RegExp(`^rp: thread close: threads/${TO_THE_OWNER} awaits the owner's answer$`, "m"), /^write nothing in it: it is closed answered with the owner's answer$/m],
@@ -220,7 +221,7 @@ describe("rp thread", () => {
         /^rp: thread escalate: --cites names the thread the disagreement comes from or the path of its evidence$/m, /^usage: node rp\.mjs thread escalate /m],
       ["a reply to a thread file rp validate rejects", () => ["thread", "reply", F(), "--role", "implementer", "--thread", T(REJECTED), "--body", "-"],
         new RegExp(`^rp: thread reply: malformed threads/${REJECTED}: status must be one of open \\| approved`, "m"), /^repair the file, check it with rp validate, and run the command again$/m],
-      ["an approval without a closing message after the author's answer", () => ["thread", "close", F(), "--role", "reviewer-default", "--thread", T(AWAITS_REVIEWER), "--status", "approved"],
+      ["an approval without a closing message after the author's answer", () => ["thread", "close", F(), "--role", "reviewer", "--thread", T(AWAITS_REVIEWER), "--status", "approved"],
         new RegExp(`^rp: thread close: an approval names the commit it approves in its reviewer's last message, and the last message of threads/${AWAITS_REVIEWER} is implementer's at [0-9a-f]{40}$`, "m"),
         /^run the same command with --body <file \| ->: your closing message names the commit you approve$/m],
     ];
@@ -228,10 +229,10 @@ describe("rp thread", () => {
       it(what, () => {
         pipeline(3);
         thread({ n: 1, ...TO_SPEC });
-        thread({ n: 2, ...REVIEW(), messages: [["reviewer-default", head()], ["implementer", head()]] });
+        thread({ n: 2, ...REVIEW, messages: [["reviewer", head()], ["implementer", head()]] });
         thread({ n: 3, opener: "implementer", recipient: "design-doc-producer", about: "design-doc", status: "resolved" });
         thread({ n: 4, ...TO_OWNER });
-        thread({ n: 5, ...REVIEW(), status: "pending" });
+        thread({ n: 5, ...REVIEW, status: "pending" });
         write(`threads/${AWAITS_SPEC.slice(0, -3)}/2/taken.log`, "taken\n");
         for (const name of ["run.log", "again/run.log", "taken.log"]) writeFileSync(join(EVIDENCE(), name), "evidence\n");
         commitAll("threads");
@@ -354,10 +355,11 @@ describe("rp thread", () => {
       assert.equal(statSync(abs(P(opened))).mode & 0o777, 0o600);
     });
 
-    it("writes the thread of a lane whose name is long, its file name near the longest a folder holds", () => {
+    it("rewrites a thread whose file name is near the longest a folder holds", () => {
       pipeline(3);
-      const role = `reviewer-${"a".repeat(200)}`, opened = open(role, "implementation", FINDINGS);
-      assert.equal(close(role, opened, "withdrawn"), opened);
+      const path = thread({ n: "9".repeat(210), ...TO_SPEC });
+      assert.equal(reply("spec-producer", path, "Stands.\n"), path);
+      assert.equal(close("design-doc-producer", path, "resolved"), path);
     });
 
     it("refuses a source named .git, writing nothing", () => {
@@ -427,13 +429,13 @@ describe("rp thread", () => {
       assert.deepEqual(snapshot(), before);
     });
 
-    it("no approval in the pipeline from a review thread closed approved in a lane whose turn has not landed", () => {
+    it("no approval in the pipeline from a review thread closed approved in the review's worktree whose turn has not landed", () => {
       pipeline(3);
       apply();
-      const wt = laneWorktree("demo-review-default");
-      close("reviewer-default", open("reviewer-default", "implementation", FINDINGS, wt), "approved", undefined, wt);
+      const wt = worktreeAt("demo-review");
+      close("reviewer", open("reviewer", "implementation", FINDINGS, wt), "approved", undefined, wt);
       commitIn(wt, {}, "review");
-      assert.deepEqual(check().reviews, [{ lane: "default", approved: false }]);
+      assert.deepEqual(check().review, { approved: false });
       assert.deepEqual(readdirSync(join(wt, PIPELINE)).sort(), ["0-intent", "threads"]);
     });
   });
@@ -448,7 +450,7 @@ describe("rp thread", () => {
       const fields = wakeOf(apply(), role);
       return { worktree: fields.worktree, text: readFileSync(fields.assignment, "utf8") };
     }
-    const REVIEW_THREAD = "threads/1-reviewer-default-implementer-implementation.md";
+    const REVIEW_THREAD = "threads/1-reviewer-implementer-implementation.md";
     const threads = () => check().threads.map(({ path, status, awaits }) => [path, status, awaits]);
     // What the next step's plan names to fix or repair.
     const rejects = () => plan().filter((line) => /^(?:frontier malformed|fix|repair) /.test(line));
@@ -458,26 +460,26 @@ describe("rp thread", () => {
       commitAll("code");
     }
 
-    it("a reviewer that approves on its first turn lands its lane approved", () => {
+    it("a reviewer that approves on its first turn lands the review approved", () => {
       reviewable();
-      const { worktree, text } = woken("reviewer-default");
+      const { worktree, text } = woken("reviewer");
       const [opening, approving] = statedIn(text);
       const opened = sh(opening, worktree, FINDINGS);
       assert.equal(opened.status, 0, opened.stderr);
       const approved = sh(approving.replace("<that path>", opened.stdout.trimEnd()), worktree);
       assert.equal(approved.status, 0, approved.stderr);
       commitIn(worktree, {}, "Approve the change (reviewer)");
-      landRole("reviewer-default");
+      landRole("reviewer");
       assert.ok(read(REVIEW_THREAD).endsWith(`\n\n${FINDINGS}`));
-      assert.deepEqual([check().reviews, threads(), rejects()], [[{ lane: "default", approved: true }], [[REVIEW_THREAD, "approved", null]], []]);
+      assert.deepEqual([check().review, threads(), rejects()], [{ approved: true }, [[REVIEW_THREAD, "approved", null]], []]);
     });
 
-    it("a reviewer approves after the implementer's answer only with a closing message, and its lane lands approved", () => {
+    it("a reviewer approves after the implementer's answer only with a closing message, and the review lands approved", () => {
       reviewable();
-      const first = woken("reviewer-default");
+      const first = woken("reviewer");
       assert.equal(sh(statedIn(first.text)[0], first.worktree, FINDINGS).status, 0);
       commitIn(first.worktree, {}, "Open review thread (reviewer)");
-      landRole("reviewer-default");
+      landRole("reviewer");
       assert.deepEqual(threads(), [[REVIEW_THREAD, "open", "implementer"]]);
       const implementer = woken("implementer");
       const command = implementer.text.match(/^- rp: `([^`]+)`/m)[1], awaiting = implementer.text.match(/^## Threads addressed to you\n\n(.+)$/m)[1];
@@ -485,8 +487,8 @@ describe("rp thread", () => {
       assert.equal(answered.status, 0, answered.stderr);
       commitAll("Answer the review (implementer)");
       landRole("implementer");
-      assert.deepEqual(threads(), [[REVIEW_THREAD, "open", "reviewer-default"]]);
-      const later = woken("reviewer-default");
+      assert.deepEqual(threads(), [[REVIEW_THREAD, "open", "reviewer"]]);
+      const later = woken("reviewer");
       const [approving] = statedIn(later.text);
       const refused = sh(approving.replace(" --body -", ""), later.worktree, "The answer resolves it.\n");
       assert.equal(refused.status, 1);
@@ -494,46 +496,46 @@ describe("rp thread", () => {
       const approved = sh(approving, later.worktree, "The answer resolves it.\n");
       assert.equal(approved.status, 0, approved.stderr);
       commitIn(later.worktree, {}, "Approve review (reviewer)");
-      landRole("reviewer-default");
-      assert.deepEqual([check().reviews, threads(), rejects()], [[{ lane: "default", approved: true }], [[REVIEW_THREAD, "approved", null]], []]);
+      landRole("reviewer");
+      assert.deepEqual([check().review, threads(), rejects()], [{ approved: true }, [[REVIEW_THREAD, "approved", null]], []]);
     });
   });
 
   describe("on an approval", () => {
-    const APPROVAL = "threads/1-reviewer-default-implementer-implementation.md";
+    const APPROVAL = "threads/1-reviewer-implementer-implementation.md";
     // A review thread its reviewer approved at an earlier commit.
     function approved() {
       pipeline(3);
       const at = head();
-      thread({ status: "approved", ...REVIEW(), messages: [["reviewer-default", at]] });
+      thread({ status: "approved", ...REVIEW, messages: [["reviewer", at]] });
       commitAll("approved");
       return at;
     }
 
     it("reply: its reviewer's message opens it, awaiting the implementer", () => {
       const at = approved();
-      assert.equal(reply("reviewer-default", APPROVAL, "The fix breaks the export.\n"), APPROVAL);
-      assert.equal(read(APPROVAL), `---\nstatus: open\nopener: reviewer-default\nrecipient: implementer\nabout: implementation\n---\n\n## reviewer-default — ${at}\n\nFindings.\n\n## reviewer-default — ${head()}\n\nThe fix breaks the export.\n`);
+      assert.equal(reply("reviewer", APPROVAL, "The fix breaks the export.\n"), APPROVAL);
+      assert.equal(read(APPROVAL), `---\nstatus: open\nopener: reviewer\nrecipient: implementer\nabout: implementation\n---\n\n## reviewer — ${at}\n\nFindings.\n\n## reviewer — ${head()}\n\nThe fix breaks the export.\n`);
       assert.deepEqual(check().threads.map(({ status, awaits }) => [status, awaits]), [["open", "implementer"]]);
     });
 
     it("close: its reviewer approves again with a closing message, which names the commit it approves, and only with one", () => {
       approved();
-      const refused = threadAs("reviewer-default", "close", ["--thread", abs(P(APPROVAL)), "--status", "approved"]);
+      const refused = threadAs("reviewer", "close", ["--thread", abs(P(APPROVAL)), "--status", "approved"]);
       assert.equal(refused.status, 1);
       assert.match(refused.stderr, /^run the same command with --body <file \| ->/m);
-      close("reviewer-default", APPROVAL, "approved", "Still good.\n");
-      assert.match(read(APPROVAL), new RegExp(`^---\nstatus: approved\n[^]*\n## reviewer-default — ${head()}\n\nStill good\\.\n$`));
+      close("reviewer", APPROVAL, "approved", "Still good.\n");
+      assert.match(read(APPROVAL), new RegExp(`^---\nstatus: approved\n[^]*\n## reviewer — ${head()}\n\nStill good\\.\n$`));
     });
 
-    it("its reviewer neither withdraws it nor writes in an approval that is not its lane's review thread", () => {
+    it("its reviewer neither withdraws it nor writes in an approval that is not the review thread", () => {
       approved();
       const refused = (out, message) => { assert.equal(out.status, 1); assert.match(out.stderr, message); };
-      refused(threadAs("reviewer-default", "close", ["--thread", abs(P(APPROVAL)), "--status", "withdrawn"]), new RegExp(`^rp: thread close: ${APPROVAL} is approved, and a closed thread is history$`, "m"));
-      const latest = thread({ n: 2, status: "approved", ...REVIEW(), messages: [["reviewer-default", head()]] });
-      refused(threadAs("reviewer-default", "reply", ["--thread", abs(P(APPROVAL))], "One more thing.\n"), new RegExp(`^rp: thread reply: ${APPROVAL} is approved, and a closed thread is history$`, "m"));
-      refused(threadAs("reviewer-default", "close", ["--thread", abs(P(APPROVAL)), "--status", "approved"], "Still good.\n"), new RegExp(`^rp: thread close: ${APPROVAL} is approved, and a closed thread is history$`, "m"));
-      assert.equal(reply("reviewer-default", latest, "One more thing.\n"), latest);
+      refused(threadAs("reviewer", "close", ["--thread", abs(P(APPROVAL)), "--status", "withdrawn"]), new RegExp(`^rp: thread close: ${APPROVAL} is approved, and a closed thread is history$`, "m"));
+      const latest = thread({ n: 2, status: "approved", ...REVIEW, messages: [["reviewer", head()]] });
+      refused(threadAs("reviewer", "reply", ["--thread", abs(P(APPROVAL))], "One more thing.\n"), new RegExp(`^rp: thread reply: ${APPROVAL} is approved, and a closed thread is history$`, "m"));
+      refused(threadAs("reviewer", "close", ["--thread", abs(P(APPROVAL)), "--status", "approved"], "Still good.\n"), new RegExp(`^rp: thread close: ${APPROVAL} is approved, and a closed thread is history$`, "m"));
+      assert.equal(reply("reviewer", latest, "One more thing.\n"), latest);
     });
 
     it("no other role writes in it", () => {
@@ -545,35 +547,35 @@ describe("rp thread", () => {
     });
   });
 
-  describe("through a review of a change its lane approved, as the delivered assignment states", () => {
+  describe("through a review of a change the reviewer approved, as the delivered assignment states", () => {
     const statedIn = (text) => [...text.matchAll(/^```\n(node [^`]*?)\n```$/gm)].map((match) => match[1]);
     const sh = (command, worktree, body) => spawnSync("sh", ["-c", command.replace(/^<[^>\n]+>$/m, () => body.trimEnd())], { cwd: worktree, encoding: "utf8", input: body });
-    const REVIEW_THREAD = "threads/1-reviewer-default-implementer-implementation.md";
-    // The lane approves the change and its turn lands; then the code changes, and the step wakes the reviewer again.
+    const REVIEW_THREAD = "threads/1-reviewer-implementer-implementation.md";
+    // The reviewer approves the change and its turn lands; then the code changes, and the step wakes the reviewer again.
     function wokenAgain(change = () => { writeFile("src/app.js", "export const a = 3;\n"); commitAll("code"); }) {
       pipeline(3);
-      const first = wakeOf(apply(), "reviewer-default");
-      close("reviewer-default", open("reviewer-default", "implementation", FINDINGS, first.worktree), "approved", undefined, first.worktree);
+      const first = wakeOf(apply(), "reviewer");
+      close("reviewer", open("reviewer", "implementation", FINDINGS, first.worktree), "approved", undefined, first.worktree);
       commitIn(first.worktree, {}, "Approve the change (reviewer)");
-      landRole("reviewer-default");
-      assert.deepEqual(check().reviews, [{ lane: "default", approved: true }]);
+      landRole("reviewer");
+      assert.deepEqual(check().review, { approved: true });
       const approvedCommit = check().threads[0]["approved-commit"];
       change();
-      const fields = wakeOf(apply(), "reviewer-default");
+      const fields = wakeOf(apply(), "reviewer");
       return { worktree: fields.worktree, text: readFileSync(fields.assignment, "utf8"), approvedCommit };
     }
 
-    it("the reviewer approves again in its thread, and its lane lands approved at the new commit", () => {
+    it("the reviewer approves again in its thread, and the review lands approved at the new commit", () => {
       const { worktree, text, approvedCommit } = wokenAgain();
       for (const value of [`${worktree}/${PIPELINE}/${REVIEW_THREAD}`, "/rp/reviewer.diff"]) assert.ok(text.includes(value), value);
       const approved = sh(statedIn(text)[0], worktree, "The fix is fine.\n");
       assert.equal(approved.status, 0, approved.stderr);
       commitIn(worktree, {}, "Approve the fix (reviewer)");
-      landRole("reviewer-default");
+      landRole("reviewer");
       const [review] = check().threads;
-      assert.deepEqual([check().reviews, review.path, review.status, frontier()], [[{ lane: "default", approved: true }], REVIEW_THREAD, "approved", ["complete"]]);
+      assert.deepEqual([check().review, review.path, review.status, frontier()], [{ approved: true }, REVIEW_THREAD, "approved", ["complete"]]);
       assert.notEqual(review["approved-commit"], approvedCommit);
-      assert.ok(read(REVIEW_THREAD).endsWith(`## reviewer-default — ${git(worktree, "rev-parse", "HEAD^").trim()}\n\nThe fix is fine.\n`));
+      assert.ok(read(REVIEW_THREAD).endsWith(`## reviewer — ${git(worktree, "rev-parse", "HEAD^").trim()}\n\nThe fix is fine.\n`));
     });
 
     it("the reviewer approves again after an input alone changed, and its approval pins the input", () => {
@@ -587,8 +589,8 @@ describe("rp thread", () => {
       assert.deepEqual([text.includes("/rp/reviewer.diff"), text.includes(`${worktree}/${PIPELINE}/0-intent/constraint-1.md`)], [false, true]);
       assert.equal(sh(statedIn(text)[0], worktree, "The constraint holds.\n").status, 0);
       commitIn(worktree, {}, "Approve again (reviewer)");
-      landRole("reviewer-default");
-      assert.deepEqual([check().reviews, frontier()], [[{ lane: "default", approved: true }], ["complete"]]);
+      landRole("reviewer");
+      assert.deepEqual([check().review, frontier()], [{ approved: true }, ["complete"]]);
       assert.ok(JSON.parse(read(`certification/${REVIEW_THREAD}.json`)).inputs.some((pin) => pin.startsWith("0-intent/constraint-1.md@")));
     });
 
@@ -597,23 +599,23 @@ describe("rp thread", () => {
       const replied = sh(statedIn(text)[1], worktree, "The fix breaks the export.\n");
       assert.equal(replied.status, 0, replied.stderr);
       commitIn(worktree, {}, "Review the fix (reviewer)");
-      landRole("reviewer-default");
+      landRole("reviewer");
       assert.equal(existsSync(abs(P(`certification/${REVIEW_THREAD}.json`))), false);
       assert.deepEqual([check().threads.map(({ path, status, awaits }) => [path, status, awaits]), frontier()], [[[REVIEW_THREAD, "open", "implementer"]], ["respond implementation"]]);
     });
   });
 
   describe("in each seat, from the file grammar alone", () => {
-    it("a review lane's tree, with no config.json and no threads folder: the reviewer opens, escalates, and closes its threads", () => {
+    it("the review's tree, with no config.json and no threads folder: the reviewer opens, escalates, and closes its threads", () => {
       pipeline(3);
       apply();
-      const wt = laneWorktree("demo-review-default");
+      const wt = worktreeAt("demo-review");
       assert.deepEqual(readdirSync(join(wt, PIPELINE)), ["0-intent"]);
-      const review = open("reviewer-default", "implementation", FINDINGS, wt);
-      assert.equal(review, "threads/1-reviewer-default-implementer-implementation.md");
-      assert.equal(readIn(wt, review), `---\nstatus: open\nopener: reviewer-default\nrecipient: implementer\nabout: implementation\n---\n\n## reviewer-default — ${head(wt)}\n\n${FINDINGS}`);
-      assert.equal(escalate("reviewer-default", review, "Does the issue demand X?\n", wt), "threads/2-reviewer-default-owner-intent.md");
-      close("reviewer-default", review, "withdrawn", "Asked the owner.\n", wt);
+      const review = open("reviewer", "implementation", FINDINGS, wt);
+      assert.equal(review, "threads/1-reviewer-implementer-implementation.md");
+      assert.equal(readIn(wt, review), `---\nstatus: open\nopener: reviewer\nrecipient: implementer\nabout: implementation\n---\n\n## reviewer — ${head(wt)}\n\n${FINDINGS}`);
+      assert.equal(escalate("reviewer", review, "Does the issue demand X?\n", wt), "threads/2-reviewer-owner-intent.md");
+      close("reviewer", review, "withdrawn", "Asked the owner.\n", wt);
       assert.match(readIn(wt, review), /^---\nstatus: withdrawn\n/);
     });
 

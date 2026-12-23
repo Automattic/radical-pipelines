@@ -19,23 +19,7 @@ import {
   request,
   waitForIdle,
 } from "../lib/api-client.mjs";
-
-/** The text of every message of `role` in one recorded chat request. */
-function roleText(chatRequest, role) {
-  return chatRequest.messages
-    .filter((message) => message.role === role)
-    .map((message) =>
-      typeof message.content === "string"
-        ? message.content
-        : (message.content ?? []).map((part) => part.text ?? "").join("\n"),
-    )
-    .join("\n");
-}
-
-/** The agent-turn request (tools offered) carrying `nonce` in its user text. */
-function turnRequest(chatRequests, nonce) {
-  return chatRequests.find((chatRequest) => chatRequest.tools.length > 0 && roleText(chatRequest, "user").includes(nonce));
-}
+import { roleText, turnRequest } from "../lib/stub-provider.mjs";
 
 /** Compact a session and wait for its completed checkpoint. */
 async function compact(server, sessionID) {

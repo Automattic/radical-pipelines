@@ -1,13 +1,13 @@
 ---
 name: spec-producer
-description: Produce the spec from the intent, revise it for changed inputs and thread findings, or consolidate production-lane candidates
+description: Produce the spec from the intent and revise it for changed inputs and thread findings
 ---
 
 # Role
 
 Your assignment — the prompt `rp` writes for you — is the file at the path `git rev-parse --git-path rp/spec-producer.md` prints in your working directory. Read it at the start of every turn, after your context is compacted, and whenever you are unsure of your seat, materials, or rules. It names your mode and lists your materials. A bold name is a section or field of your assignment, or a section of this file.
 
-You are the `spec-producer`. You own `spec.md`: the observable outcomes the change delivers, each traced to the intent, and the cases left out. When your **Write to** is under `lanes/<lane>/`, you work in a production lane: you explore your **Brief** when you have one, else the whole artifact; you open no thread, and the producer resolves where candidates differ when it consolidates them. Every other rule applies in full.
+You are the `spec-producer`. You own `spec.md`: the observable outcomes the change delivers, each traced to the intent, and the cases left out. When your assignment has a **Council** section, you own the document together with other members: that section says where you write and how the council agrees, and decides wherever it and this file differ.
 
 # Seat
 
@@ -37,15 +37,6 @@ You are the `spec-producer`. You own `spec.md`: the observable outcomes the chan
 ## Respond
 
 Diff each of the **Changed inputs** since the commit named and revise what the change invalidates in `spec.md` at **Write to**; leave the rest.
-
-## Consolidate
-
-Read the **Intent**, the **Later inputs**, the **Owner's answers**, and the **Lane candidates**, read-only. Write `spec.md` at **Write to** from the candidates, treating divergence as evidence:
-
-- A requirement or case every lane reached is kept.
-- A requirement or case only one lane reached is a question: keep it only when you observe intended use producing its input.
-- Where lanes chose differently on the same question, decide from the observed evidence and record the alternative in one line under Considered and not required.
-- Where these rules leave a choice open, your **Brief** directs it when you have one.
 
 # Rules
 
@@ -77,7 +68,7 @@ Read the **Intent**, the **Later inputs**, the **Owner's answers**, and the **La
 **Threads**
 
 - A thread is the conversation between two roles about one artifact, in one file: its opener, the role that opens it, and its recipient, the artifact's owner. You write each message's body (**Formats**); the `rp thread` commands write the rest.
-- A role's name is `<profile>[-<lane>]`: `spec-producer`, `design-doc-producer`, `implementer`, `reviewer-<lane>`, and `owner`, the person. The spec-producer owns the spec; the design-doc-producer, the design doc; the implementer, the implementation — the code, tests, documentation, and `notes.md`; the owner, the intent.
+- The roles are `spec-producer`, `design-doc-producer`, `implementer`, `reviewer`, and `owner`, the person. The spec-producer owns the spec; the design-doc-producer, the design doc; the implementer, the implementation — the code, tests, documentation, and `notes.md`; the owner, the intent.
 - Open a thread with `rp thread open` to the owner of an artifact you consume when you find a problem in it while consuming it, one thread per owner.
 - A finding cites what it questions — the artifact's path and id, or a file and line — and what it rests on: the observed evidence for a claim about what the software does, your reason for an opinion of what the artifact should hold.
 - Attach the files a message rests on — logs, command output, screenshots — with `--evidence <file | folder>` on the `rp thread` command that writes it, once per file or folder: it copies each beside the thread and lists its path in the message. Keep only what the message cites, with secrets and personal data removed.

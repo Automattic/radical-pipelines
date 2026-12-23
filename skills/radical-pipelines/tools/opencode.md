@@ -4,19 +4,23 @@ Run `opencode api` commands with your shell tool. The plugin registers each prof
 
 ## Setup actions
 
-Verify that `opencode api GET /api/plugin` lists `radical-pipelines@<version>`, that the Code Mode tool `automation.list` runs, and that the opencode configuration sets `experimental.subagent_depth` to at least `2`. Otherwise stop setup and point the owner to the README's opencode installation section.
+Verify that `opencode api GET /api/plugin` lists `radical-pipelines@<version>`, that the Code Mode tool `automation.list` runs, and that `experimental.subagent_depth` in the opencode configuration is at least `2`, or is absent on opencode 2.6.0 or newer. Otherwise stop setup and point the owner to the README's opencode installation section.
 
 ## Spawn
 
 A role is a child session of yours; its session ID is its address.
 
-1. Create it: `opencode api POST /api/session -d '{"parentID":"'"$OPENCODE_SESSION_ID"'","title":"<pipeline slug> <profile>[ <lane>]","agent":"radical-pipelines/<profile>"}'`. The response's `data.id` is its session ID.
+1. Create it: `opencode api POST /api/session -d '{"parentID":"'"$OPENCODE_SESSION_ID"'","title":"<instance name>","agent":"radical-pipelines/<profile>"}'`. The response's `data.id` is its session ID.
 2. Seat it: `opencode api POST /api/session/<session ID>/move -d '{"directory":"<worktree absolute path>"}'`. It stays seated across turns.
 3. Start it: call `subagent` with `agent` `radical-pipelines/<profile>`, `sessionID`, `model`, a short `description`, the message that starts the turn as `prompt`, and `background: true`.
 
 ## Resume
 
 Call `subagent` with the role's `sessionID`, `agent`, `model`, a short `description`, the message as `prompt`, and `background: true`. A running role receives it at its next step; a finished role continues with its context.
+
+## Find a role after a compaction
+
+`opencode api GET "/api/session?parentID=$OPENCODE_SESSION_ID"` lists your roles' sessions, each with its instance name as title and its ID.
 
 ## Turn end
 
@@ -34,4 +38,4 @@ Stop a role with `opencode api POST /api/session/<session ID>/interrupt`, then e
 
 ## Models
 
-Pass as `model` the `provider/model[#variant]` string the model name the plan names resolves to: the string `.rp.md` maps the name to for opencode; else the name itself when it is such a string; else the model the Code Mode tool `opencode.models` finds by the name, your own provider's first.
+Pass as `model` the `provider/model[#variant]` string the model name the plan names resolves to: the string `.rp.md` maps the name to for opencode; else the name itself when it is such a string; else the model the Code Mode tool `opencode.models` finds by the name, your own provider's first. A role can give its subagents any of them.

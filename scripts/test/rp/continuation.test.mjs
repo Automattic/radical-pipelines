@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 
 import { DESIGN, NOTES, P, PIPELINE, SPEC, approve, certification, commitAll, git, ignore, later, pipeline, root, rp, run, useRepo, writeFile } from "./fixture.mjs";
 
-const APPROVAL = "threads/1-reviewer-default-implementer-implementation.md";
+const APPROVAL = "threads/1-reviewer-implementer-implementation.md";
 const checkAt = (at) => JSON.parse(rp("check", `${at}/${PIPELINE}`, "--json"));
 const states = (report) => Object.fromEntries(report.phases.map((phase) => [phase.path, phase.stale ?? phase.state]));
 
@@ -50,20 +50,20 @@ describe("a pipeline continued after a squash merge", () => {
     assert.deepEqual(report.frontier, [{ action: "respond", target: "implementation", threads: [], changed: ["0-intent/failure-1.md"] }]);
   });
 
-  it("in a clone lacking the approved commit, counts the approval as none and wakes the review lane", () => {
+  it("in a clone lacking the approved commit, counts the approval as none and wakes the reviewer", () => {
     const clone = freshClone(squashMerged());
     const out = run("check", `${clone}/${PIPELINE}`);
     assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, /^frontier review default\n[\s\S]*\nreview default unapproved\n/);
-    assert.deepEqual(checkAt(clone).reviews, [{ lane: "default", approved: false }]);
+    assert.match(out.stdout, /^frontier review\n[\s\S]*\nreview unapproved\n/);
+    assert.deepEqual(checkAt(clone).review, { approved: false });
   });
 
-  it("in the clone holding the approved commit, keeps the lane approved, and stale on a later input but not on code", () => {
+  it("in the clone holding the approved commit, keeps the review approved, and stale on a later input but not on code", () => {
     squashMerged();
     git(root, "checkout", "--quiet", "-b", "demo_2", "main");
-    assert.deepEqual(checkAt(root).reviews, [{ lane: "default", approved: true }]);
+    assert.deepEqual(checkAt(root).review, { approved: true });
     assert.deepEqual(checkAt(root).frontier, [{ action: "complete" }]);
     laterInput(root, "0-intent/constraint-1.md", SPEC);
-    assert.deepEqual(checkAt(root).reviews, [{ lane: "default", approved: false, stale: ["0-intent/constraint-1.md"] }]);
+    assert.deepEqual(checkAt(root).review, { approved: false, stale: ["0-intent/constraint-1.md"] });
   });
 });

@@ -13,13 +13,13 @@ The orchestrator drives roles with opencode's own primitives, as [`tools/opencod
 - **Turn end and failure.** A background run posts the parent a message tagged with the child's `sessionID` and a `state` of `completed`, `error`, or `cancelled`, carrying the final reply.
 - **Stop.** `POST /api/session/<id>/interrupt` stops a running session and keeps it, so the role's transcript survives; it returns `interrupted: false` for an idle one. `GET /api/session?parentID=<id>` lists a role's subagents to interrupt them too. Deleting a session would destroy the transcript, so nothing deletes one.
 - **Health ticks.** The `automation.create` Code Mode tool, given a `prompt` action with no `to`, wakes the calling session with that prompt on an interval of at least one minute. Automations are on by default; `"automations": false` turns them off. Session state is read through `opencode api`.
-- **Delegation by roles.** `experimental.subagent_depth` defaults to 1, which stops a role from spawning subagents. The setup actions require at least 2.
+- **Delegation by roles.** A role can spawn subagents when `experimental.subagent_depth` is at least 2, which the setup actions require. That is the default from opencode v2.6.0; before it, the default is 1.
 
 ### Gaps accepted
 
 - **Permission requests.** A child's permission request reaches the owner in opencode's interface, never the parent agent. The binary notifies the parent only when a run ends. The orchestrator sees pending requests on its health ticks through `GET /api/session/<id>/permission` and treats such a role as blocked. It does not answer them.
 - **Tool scoping.** The plugin registers no tools, so a role reaches no plugin code. A role's `subagent` follow-ups reach only its own children. Its shell could still call `opencode api`, which no profile directs it to do.
-- **Messages from roles.** opencode has no tool for a child to message its parent or a sibling mid-run. v4 roles report only through their final reply.
+- **Messages from roles.** opencode has no tool for a child to message its parent or a sibling mid-run. Roles report only through their final reply. The members of a council talk through files, which each reads when its next step wakes it.
 
 ## Skill registration and re-supply
 

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 
-import { DESIGN, INTENT, P, PIPELINE, RP, SPEC, abs, check, commitAll, frontier, git, lane, pipeline, read, remove, root, rp, run, certifyAt, useRepo, write, writeFile } from "./fixture.mjs";
+import { DESIGN, INTENT, P, PIPELINE, RP, SPEC, abs, check, commitAll, frontier, git, pipeline, read, remove, root, rp, run, certifyAt, useRepo, write, writeFile } from "./fixture.mjs";
 
 describe("reading a pipeline", () => {
   useRepo();
@@ -54,7 +54,6 @@ describe("reading a pipeline", () => {
   // [what, how it is made, the reason]
   const wrongKinds = [
     ["a file where the threads folder belongs", () => writeFile(P("threads"), "x\n"), /threads: a file where a folder belongs/],
-    ["a file where a lane folder belongs", () => writeFile(P("1-spec/lanes/a"), "x\n"), /1-spec\/lanes\/a: a file where a folder belongs/],
     ["a folder where the spec belongs", () => { remove(SPEC); writeFile(P(`${SPEC}/x.md`), "x\n"); }, /1-spec\/spec.md: a folder where a pipeline file belongs/],
     ["a folder where a thread belongs", () => writeFile(P("threads/1-x.md/y"), "x\n"), /threads\/1-x.md: a folder where a pipeline file belongs/],
     ["a folder where config.json belongs", () => { remove("config.json"); writeFile(P("config.json/x"), "x\n"); }, /config\.json: a folder where a pipeline file belongs/],
@@ -62,7 +61,7 @@ describe("reading a pipeline", () => {
   for (const [what, make, message] of wrongKinds)
     for (const ref of [false, true])
       it(`stops on ${what}${ref ? " at a ref" : " in the working tree"}`, () => {
-        pipeline(1, { lanes: [lane("spec-producer", "a")] });
+        pipeline(1);
         make();
         if (ref) commitAll("wrong kind");
         const out = run("check", abs(P("")), ...(ref ? ["--ref", "HEAD"] : []));
@@ -76,7 +75,10 @@ describe("reading a pipeline", () => {
     write("0-intent/failure-1/output.log", "log");
     write("1-spec/draft.md", "# draft\n");
     write("notes.md", "x\n");
-    assert.deepEqual(frontier(), ["review default"]);
+    // What a pipeline folder another version of rp wrote may keep.
+    write("1-spec/lanes/a/spec.md", "---\nstatus: draft\n---\n");
+    write("2-design-doc/lanes/b", "x\n");
+    assert.deepEqual(frontier(), ["review"]);
   });
 
   it("the identity of a CRLF intent is its bytes", () => {
@@ -152,7 +154,7 @@ describe("command line", () => {
     pipeline(3);
     const alone = mkdtempSync(join(tmpdir(), "rp-alone-"));
     try {
-      copyFileSync(RP, join(alone, "rp.mjs"));
+      for (const name of ["rp.mjs", "council.mjs"]) copyFileSync(join(dirname(RP), name), join(alone, name));
       const out = spawnSync(process.execPath, [join(alone, "rp.mjs"), "check", abs(PIPELINE)], { cwd: alone, encoding: "utf8" });
       assert.equal(out.stderr, "");
       assert.equal(out.stdout, rp("check", abs(PIPELINE)));

@@ -26,6 +26,14 @@ npm run test:opencode-unit # the opencode plugin (`scripts/test/opencode/`)
 npm run test:release # the release tooling (changeset validator, version-sync flow, CI workflow)
 ```
 
+To prove that a pipeline whose councils have one member each still runs as v4 ran it, run the equivalence test alone:
+
+```bash
+node --test scripts/test/rp/equivalence.test.mjs
+```
+
+It compares v4, frozen in `scripts/test/rp/v4/`, with the working tree. A difference you intend goes in its table of replacements; delete the test and `v4/` when one-member behavior changes on purpose.
+
 ### The opencode integration suite
 
 ```bash

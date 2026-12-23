@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { RP, apply, commitAll, git, lane, pipeline, root, rp, run, turnRecord, useRepo, writeFile } from "./fixture.mjs";
+import { RP, apply, commitAll, commitIn, git, pipeline, root, rp, run, turnRecord, useRepo, worktreeAt, writeFile } from "./fixture.mjs";
 
 const CONFIG = '{"target-phase": 4, "base-branch": "main", "worktree-folder-root": ".worktrees"}\n';
 function recordPipeline(folder, issue, extra = "") {
@@ -47,15 +47,17 @@ describe("pipelines", () => {
     ]);
   });
 
-  it("lists no lane branch a turn record holds a lane's turn on, and lists a branch that only bears a lane's name", () => {
-    pipeline(0, { lanes: [lane("spec-producer", "a"), lane("spec-producer", "b")] });
+  it("lists no branch a turn record holds a turn on but the pipeline branch, and lists a branch that only bears the review's name", () => {
+    pipeline(3);
     apply();
-    git(root, "branch", "--quiet", "demo-spec-c", "demo");
-    assert.deepEqual(discover().map(({ ref }) => ref), ["demo", "demo-spec-c"]);
+    // The review head holds no pipeline folder: what would list the review branch is a config.json committed on it.
+    commitIn(worktreeAt("demo-review"), { "config.json": CONFIG, "0-intent/intent.md": "---\nissue: 1\n---\n" }, "a pipeline folder on the review branch");
+    git(root, "branch", "--quiet", "other-review", "demo-review");
+    assert.deepEqual(discover().map(({ ref }) => ref), ["demo", "other-review"]);
   });
 
   it("reads a turn record as rp close reads it: through a symbolic link, and stopping on one that is malformed or a link to nothing", () => {
-    pipeline(0, { lanes: [lane("spec-producer", "a")] });
+    pipeline(0);
     apply();
     const target = `${turnRecord()}.target`;
     renameSync(turnRecord(), target);

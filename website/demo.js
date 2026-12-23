@@ -39,11 +39,11 @@
       treeIdx: [3, 4],
     },
     {
-      task: 'reviewer default',
+      task: 'reviewer',
       reads: ['intent.md', 'spec.md', 'notes.md', 'net change'],
       action: 'Reviewing…',
       bash: ['npm test', 'npm run dev  # drive the checkout'],
-      writes: ['threads/1-reviewer-default-implementer-implementation.md'],
+      writes: ['threads/1-reviewer-implementer-implementation.md'],
       commit: 'Open review thread (reviewer)',
       runMs: 1400,
       sec: 133,
@@ -53,7 +53,7 @@
     },
     {
       task: 'implementer',
-      reads: ['threads/1-reviewer-default-implementer-implementation.md'],
+      reads: ['threads/1-reviewer-implementer-implementation.md'],
       writes: ['src/checkout.ts (−38)', 'notes.md'],
       bash: ['npm test'],
       commit: 'Remove the retry guard (implementer)',
@@ -64,8 +64,8 @@
       note: 'replied: changed in 7c1d9e2',
     },
     {
-      task: 'reviewer default',
-      reads: ['threads/1-reviewer-default-implementer-implementation.md', 'net change'],
+      task: 'reviewer',
+      reads: ['threads/1-reviewer-implementer-implementation.md', 'net change'],
       action: 'Verifying…',
       bash: ['npm test'],
       writes: [],
@@ -84,7 +84,7 @@
     '2-design-doc/design-doc.md',
     'src/checkout.ts + test, README.md',
     '3-implementation/notes.md',
-    'threads/1-reviewer-default-implementer-implementation.md',
+    'threads/1-reviewer-implementer-implementation.md',
   ];
 
   const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
