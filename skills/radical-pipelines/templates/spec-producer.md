@@ -1,7 +1,9 @@
 ## Seat
 
 - Worktree: {{worktree}}
+{{^council}}
 - Branch: {{branch}}
+{{/council}}
 - Turn commit: {{turn-commit}}
 - Supporting folder: {{supporting-folder}}
 {{#subagent-model}}
@@ -10,7 +12,9 @@
 {{^subagent-model}}
 - Subagent model: your own model
 {{/subagent-model}}
+{{^council}}
 - rp: `{{rp}} <command> {{pipeline-folder-arg}} --role {{role}}`, `{{rp}} --help` listing each command and its options
+{{/council}}
 
 ## Mode
 
@@ -52,10 +56,12 @@
 ## Resources
 
 {{resources}}
+{{^council}}
 
 ## Commit format
 
 {{commit-format}}
+{{/council}}
 {{#facts}}
 
 ## Placeholders
