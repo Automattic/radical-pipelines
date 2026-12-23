@@ -79,7 +79,7 @@ Run them once you would otherwise answer `ready`, on the draft: replace the arti
 {{#once-read}}
 ### Checks another member runs
 
-The member named alone runs each of these rules of this assignment, once, for the council. Read its record when it exists: the `text` in its `check.json` is the rule for this round. Run yourself only the part of a check that a claim of yours rests on.
+The member named alone runs each of these rules of this assignment, once, for the council. Read its record when it exists. The rule it ran is the `text` in its `check.json`, which stands for this round when this assignment words it differently. Run yourself only the part of a check that a claim of yours rests on.
 {{#review}}
 Your position does not state their outcome. Judge it when you answer the draft.
 {{/review}}
@@ -93,7 +93,7 @@ It runs them on a draft it would otherwise confirm. When one fails, it posts the
 {{#once-recorded}}
 ### Checks already recorded
 
-Each of these rules of this assignment has its record for the files this step reads. The `text` in its `check.json` is the rule for this round. Rely on what the record says, and do not run the check again:
+Each of these rules of this assignment has its record for the files this step reads. The rule it ran is the `text` in its `check.json`, which stands for this round when this assignment words it differently. Rely on what the record says, and do not run the check again:
 
 {{once-recorded}}
 
