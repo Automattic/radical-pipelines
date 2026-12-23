@@ -208,7 +208,7 @@ describe("the review", () => {
       const change = approveInReview();
       landRole("reviewer");
       const anchor = git(root, "rev-parse", "HEAD^").trim();
-      assert.deepEqual(certification(APPROVAL), { inputs: certification(APPROVAL).inputs, "approved-commit": anchor });
+      assert.deepEqual(certification(APPROVAL), { inputs: certification(APPROVAL).inputs, "approved-commit": anchor, members: ["a"] });
       assert.equal(git(root, "show", `HEAD^:${P(APPROVAL)}`).includes(`## reviewer — ${change}`), true);
       assert.deepEqual(reviewOf(), { approved: true });
     });

@@ -88,17 +88,25 @@ It runs them on a draft it would otherwise confirm. When one fails, it posts the
 
 {{/once-read}}
 {{#once-recorded}}
-### Checks already run
+### Checks already recorded
 
-Each of these ran on the same files, by the same rule, and its record stands:
+Each of these rules of this assignment has its record for the files this step reads. Rely on what the record says, and do not run the check again:
 
 {{once-recorded}}
 
 {{/once-recorded}}
+{{#once-later}}
+### Checks that wait for the draft
+
+The council runs each of these rules of this assignment once, on the draft it is about to confirm. Nobody runs them in this step:
+
+{{once-later}}
+
+{{/once-later}}
 {{#document-runner}}
 ### Before you answer `ready`
 
-Read the outcome of each check above, the ones you ran and the ones already run: `rp` refuses your `ready` until each says `passed`. For one that failed, post its result. When the council cannot correct the failure, report it as a blocker and stop.
+Read the outcome of each check above, the ones you ran and the ones already recorded: `rp` refuses your `ready` until each says `passed`. For one that failed, post its result. When the council cannot correct the failure, report it as a blocker and stop.
 
 {{/document-runner}}
 {{#answer-draft}}

@@ -76,7 +76,7 @@ describe("rp start", () => {
 
   it("applies the plan, and applying again repeats nothing", () => {
     start("demo", "--apply");
-    assert.deepEqual(JSON.parse(readFileSync(recordOf(), "utf8")), { folder: PIPELINE, turns: {}, woke: [], complete: [], reported: [] });
+    assert.deepEqual(JSON.parse(readFileSync(recordOf(), "utf8")), { folder: PIPELINE, turns: {}, woke: [], complete: [], reported: [], round: null, councils: null });
     assert.equal(commit("demo"), commit("main"));
     assert.equal(git(seat("demo"), "symbolic-ref", "--short", "HEAD").trim(), "demo");
     assert.equal(spawnSync("git", ["rev-parse", "--abbrev-ref", "demo@{upstream}"], { cwd: root }).status !== 0, true);

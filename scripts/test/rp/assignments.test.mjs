@@ -18,7 +18,7 @@ function skillWith(templates, name = null) {
   skills.push(temporary);
   if (name) mkdirSync(folder);
   mkdirSync(join(folder, "scripts"));
-  copyFileSync(RP, join(folder, "scripts/rp.mjs"));
+  for (const name of ["rp.mjs", "council.mjs"]) copyFileSync(join(dirname(RP), name), join(folder, "scripts", name));
   mkdirSync(join(folder, "templates"));
   for (const [name, text] of Object.entries(templates)) writeFileSync(join(folder, `templates/${name}.md`), text);
   return join(folder, "scripts/rp.mjs");

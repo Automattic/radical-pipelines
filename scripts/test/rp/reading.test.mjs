@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 
 import { DESIGN, INTENT, P, PIPELINE, RP, SPEC, abs, check, commitAll, frontier, git, pipeline, read, remove, root, rp, run, certifyAt, useRepo, write, writeFile } from "./fixture.mjs";
@@ -154,7 +154,7 @@ describe("command line", () => {
     pipeline(3);
     const alone = mkdtempSync(join(tmpdir(), "rp-alone-"));
     try {
-      copyFileSync(RP, join(alone, "rp.mjs"));
+      for (const name of ["rp.mjs", "council.mjs"]) copyFileSync(join(dirname(RP), name), join(alone, name));
       const out = spawnSync(process.execPath, [join(alone, "rp.mjs"), "check", abs(PIPELINE)], { cwd: alone, encoding: "utf8" });
       assert.equal(out.stderr, "");
       assert.equal(out.stdout, rp("check", abs(PIPELINE)));

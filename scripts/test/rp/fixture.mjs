@@ -74,7 +74,8 @@ const OWNER_OF = { [SPEC]: "spec-producer", [DESIGN]: "design-doc-producer", [NO
 const LATER = /^0-intent\/(?:constraint|proposal|failure)-[1-9]\d*\.md$/;
 // Certifies the file at `rel`, built directly as landing certifies it, in the working tree of `worktree`: each required
 // input of its kind pinned at its identity in the tree of the commit `at`, and on an approval, a thread, the commit
-// holding it, `worktree`'s HEAD, as its approved commit. Returns the certification.
+// holding it, `worktree`'s HEAD, as its approved commit, and the review council's members, left out for the one member
+// `default`. Returns the certification.
 export function certifyAt(at, rel, { folder = PIPELINE, worktree = root } = {}) {
   const id = (path) => git(worktree, "rev-parse", `${at}:${folder}/${path}`).trim().slice(0, 12);
   const laterInputs = git(worktree, "ls-tree", "-r", "--name-only", at, "--", `${folder}/0-intent/`).split("\n").filter(Boolean)
@@ -82,10 +83,12 @@ export function certifyAt(at, rel, { folder = PIPELINE, worktree = root } = {}) 
   const targets = (path) => (git(worktree, "show", `${at}:${folder}/${path}`).match(/^target:(.*)$/m)?.[1] ?? "").split(",")
     .map((target) => target.trim().replace(/^["']|["']$/g, "").replace(/#.*$/, ""));
   const approval = rel.startsWith("threads/");
+  const reviewers = JSON.parse(readFileSync(join(worktree, folder, "config.json"), "utf8")).councils?.reviewer?.map(({ id }) => id);
+  const members = reviewers?.join() === "default" ? undefined : reviewers;
   const threads = git(worktree, "ls-tree", "-r", "--name-only", at, "--", `${folder}/threads/`).split("\n").filter(Boolean).map((path) => path.slice(folder.length + 1));
   const answered = threads.filter((path) => { const text = git(worktree, "show", `${at}:${folder}/${path}`); return /^status: answered$/m.test(text) && text.match(/^opener: (.*)$/m)?.[1] === OWNER_OF[rel]; });
   const required = approval ? [INTENT, ...laterInputs] : [...UPSTREAM[rel], ...laterInputs.filter((path) => targets(path).includes(NAMES[rel])), ...answered];
-  const certified = { inputs: required.map((path) => `${path}@${id(path)}`).sort(), ...(approval ? { "approved-commit": git(worktree, "rev-parse", "HEAD").trim() } : {}) };
+  const certified = { inputs: required.map((path) => `${path}@${id(path)}`).sort(), ...(approval ? { "approved-commit": git(worktree, "rev-parse", "HEAD").trim(), ...(members ? { members } : {}) } : {}) };
   const path = join(worktree, folder, `certification/${rel}.json`);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(certified, null, 2)}\n`);

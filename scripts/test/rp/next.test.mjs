@@ -289,7 +289,9 @@ describe("rp next", () => {
       [["land", "--role", "implementer", "--members", "a"], /^rp: land: unknown option: --members$/m],
       [["land", "--apply"], /^rp: land: unknown option: --apply$/m],
       [["land"], /^rp: land: --role <role> is required\nusage: node rp\.mjs land <pipeline folder> --role <role>$/m],
-      [["land", "--role", "spec-producer-z"], /^rp: land: --role names no role: spec-producer-z$/m],
+      [["land", "--role", "nobody"], /^rp: land: --role names no role: nobody$/m],
+      [["land", "--role", "owner"], /^rp: land: --role names no role: owner$/m],
+      [["land", "--role", "spec-producer-z"], /^rp: land: no turn of spec-producer-z is recorded/m],
       [["land", "--role", "reviewer"], /^rp: land: no turn of reviewer is recorded/m],
     ];
     for (const [[command, ...args], message] of misuses)
@@ -312,7 +314,7 @@ describe("rp next", () => {
     pipeline(1);
     apply();
     const record = turnRecord();
-    assert.deepEqual(Object.keys(JSON.parse(readFileSync(record, "utf8"))), ["folder", "turns", "woke", "complete", "reported"]);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(record, "utf8"))), ["folder", "turns", "woke", "complete", "reported", "round", "councils"]);
     const written = JSON.parse(readFileSync(record, "utf8"));
     assert.deepEqual(written.turns["design-doc-producer"], { worktree: at(), branch: "demo", commit: head() });
     const turn = { worktree: at(), branch: "demo-review", commit: head() };
@@ -321,7 +323,14 @@ describe("rp next", () => {
       ["a phase that is no phase", { ...written, woke: ["1"] }, "woke: must be a list of phases"],
       ["a turn commit that is no full commit hash", { ...written, turns: { "design-doc-producer": { ...turn, commit: "abc1234" } } }, "turns.design-doc-producer.commit: must be a full commit hash"],
       ["a reviewer's turn without its review head", { ...written, turns: { reviewer: turn } }, "turns.reviewer.review-head: must be a full commit hash"],
-      ["no pipeline folder", { ...written, folder: "" }, "folder: must be the pipeline folder, a non-empty string"],
+      ["no pipeline folder", { ...written, folder: "" }, "folder: must be a non-empty string"],
+      ["a turn that names no role", { ...written, turns: { nobody: turn } }, "turns.nobody: names no role"],
+      ["a role's turn on no branch", { ...written, turns: { "design-doc-producer": { worktree: at(), commit: head() } } }, "turns.design-doc-producer.branch: must be a non-empty string"],
+      ["members that are no list of ids", { ...written, turns: { reviewer: { ...turn, "review-head": head(), members: [] } } }, "turns.reviewer.members: must be a non-empty list of member ids"],
+      ["a round of a role no council takes", { ...written, round: { role: "implementer", folder: at(), tip: head() } }, "round.role: must be one of spec-producer, design-doc-producer, reviewer"],
+      ["a round without its pipeline tip", { ...written, round: { role: "reviewer", folder: at() } }, "round.tip: must be a full commit hash"],
+      ["a landing that is no full commit hash", { ...written, round: { role: "reviewer", folder: at(), tip: head(), landing: "abc1234" } }, "round.landing: must be a full commit hash"],
+      ["a councils' folder that is no path", { ...written, councils: 1 }, "councils: must be a non-empty string"],
     ];
     for (const [what, data, reason] of malformed) {
       writeFile(".git/rp-turns/demo.json", `${JSON.stringify(data)}\n`);
