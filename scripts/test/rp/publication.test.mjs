@@ -63,12 +63,19 @@ describe("what a council publishes", () => {
 
   it("names in each message the commit that carries its files, or the round's when they change nothing", () => {
     design();
-    hold("design-doc-producer", { ...COMMIT, [`files/${DESIGN}`]: "# Design doc\n", "messages/1.md": "open spec\n\nSee <commit>, and <commit> again.\n" });
+    hold("design-doc-producer", { ...COMMIT, [`files/${DESIGN}`]: "# Design doc\n", "messages/1.md": "open spec\n\nSee <this-commit>, and <this-commit> again.\n" });
     const path = "threads/1-design-doc-producer-spec-producer-spec.md", files = git(root, "log", "-1", "--format=%H", "--", P(DESIGN)).trim();
     assert.ok(onTip(path).endsWith(`## design-doc-producer — ${files}\n\nSee ${files}, and ${files} again.\n`));
     const round = head();
     hold("spec-producer", { ...COMMIT, [SPEC_FILE]: read(SPEC), "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nIt stands.\n" });
     assert.ok(onTip(path).endsWith(`## spec-producer — ${round}\n\nIt stands.\n`));
+  });
+
+  it("is each message word for word, a command or a heading it quotes included", () => {
+    review();
+    const body = "Finding 1. The usage line should read `rp check <pipeline folder> [--ref <commit>]`, run as\n\n```\ngit show <commit>\n```\n\nand each heading is `## <role> — <commit>`.\n";
+    hold("reviewer", { ...COMMIT, "messages/1.md": `open implementation\n\n${body}` });
+    assert.ok(onTip("threads/1-reviewer-implementer-implementation.md").endsWith(`\n\n${body}`));
   });
 
   it("goes to threads numbered as the council sees them: a review's own apart from the others", () => {

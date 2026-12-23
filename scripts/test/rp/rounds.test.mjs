@@ -40,11 +40,11 @@ const files = (artifact, body, evidence = {}) => ({ [`files/${artifact}`]: body,
 const TURNS = {
   "a missing spec, written with its evidence": { setup: () => pipeline(0), role: "spec-producer", draft: { ...files(SPEC, "# Spec\n\nRequirement.\n", { "log.txt": "log\n", "runs/1.txt": "one\n" }) } },
   "a missing design doc, written with a finding against the spec": { setup: () => pipeline(1), role: "design-doc-producer",
-    draft: { ...files(DESIGN, "# Design doc\n"), "messages/1.md": "open spec\n\nRequirement 1 is unclear, as <commit> shows: probe.txt.\n", "messages/1/probe.txt": "probe\n" } },
+    draft: { ...files(DESIGN, "# Design doc\n"), "messages/1.md": "open spec\n\nRequirement 1 is unclear, as <this-commit> shows: probe.txt.\n", "messages/1/probe.txt": "probe\n" } },
   "a missing design doc a finding against the spec blocks": { setup: () => pipeline(1), role: "design-doc-producer", draft: { "messages/1.md": "open spec\nIt cannot be designed.\n" } },
   "a missing spec whose council takes a question to the owner": { setup: () => pipeline(0), role: "spec-producer", draft: { "messages/1.md": "escalate probe.txt\nWhat does the goal mean?\n", "messages/1/probe.txt": "probe\n" } },
   "a thread awaiting the council, answered in a revised artifact": { setup: () => { pipeline(1); thread({ opener: "design-doc-producer", recipient: "spec-producer", about: "spec" }); commitAll("a finding"); }, role: "spec-producer",
-    draft: { ...files(SPEC, "# Spec\n\nRequirement, clearer.\n"), "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nClearer in <commit>.\n" } },
+    draft: { ...files(SPEC, "# Spec\n\nRequirement, clearer.\n"), "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nClearer in <this-commit>.\n" } },
   "a thread awaiting the council, answered as the artifact stands": { setup: () => { pipeline(1); thread({ opener: "design-doc-producer", recipient: "spec-producer", about: "spec" }); commitAll("a finding"); }, role: "spec-producer",
     draft: { "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nIt stands.\n" } },
   "an answer to a thread the council opened, which it closes": { setup: () => { pipeline(2); thread({ opener: "design-doc-producer", recipient: "spec-producer", about: "spec", messages: [["design-doc-producer", "abc1234"], ["spec-producer", "abc1234"]] }); commitAll("an answer"); },
@@ -55,10 +55,10 @@ const TURNS = {
   "a changed spec, answered in the design doc": { setup: () => { pipeline(2); write(SPEC, "# Spec\n\nAnother.\n"); commitAll("a revision"); certify(SPEC); commitAll("certify"); }, role: "design-doc-producer", draft: files(DESIGN, "# Design doc\n\nAnother.\n", { "log.txt": "log\n" }) },
   "the owner's answer to a question": { setup: () => { pipeline(1); thread({ opener: "spec-producer", recipient: "owner", about: "intent", status: "answered", messages: [["spec-producer", "abc1234"], ["owner", "abc1234"]] }); commitAll("an answer"); }, role: "spec-producer",
     draft: files(SPEC, "# Spec\n\nAs the owner says.\n") },
-  "a first review that asks for changes": { setup: upTo3, role: "reviewer", draft: { "messages/1.md": "open implementation\n\nFinding 1: n is wrong, at <commit>: run.log.\n", "messages/1/run.log": "failed\n" } },
+  "a first review that asks for changes": { setup: upTo3, role: "reviewer", draft: { "messages/1.md": "open implementation\n\nFinding 1: n is wrong, at <this-commit>: run.log.\n", "messages/1/run.log": "failed\n" } },
   "a first review that approves": { setup: upTo3, role: "reviewer", draft: { "messages/1.md": "open implementation\nI would merge it.\n", "messages/2.md": "close new approved\n" } },
   "an answer to the review, which still asks for changes": { setup: answeredReview, role: "reviewer", draft: { "messages/1.md": `reply ${REVIEW_THREAD}\nFinding 1 stands.\n` } },
-  "an answer to the review, which approves": { setup: answeredReview, role: "reviewer", draft: { "messages/1.md": `close ${REVIEW_THREAD} approved\nResolved in <commit>.\n` } },
+  "an answer to the review, which approves": { setup: answeredReview, role: "reviewer", draft: { "messages/1.md": `close ${REVIEW_THREAD} approved\nResolved in <this-commit>.\n` } },
   "an approval a later input made stale": { setup: () => { staleApproval(); write("0-intent/proposal-1.md", later("implementation", "Consider it.\n")); commitAll("a proposal"); certify(NOTES); commitAll("certify the notes"); }, role: "reviewer",
     draft: { "messages/1.md": `reply ${REVIEW_THREAD}\nThe proposal is not considered.\n` } },
   "a stale approval, given again": { setup: staleApproval, role: "reviewer", draft: { "messages/1.md": `close ${REVIEW_THREAD} approved\nStill good.\n` } },
@@ -77,7 +77,7 @@ function takeAlone(at, role, draft) {
   for (const path of Object.keys(draft).filter((each) => /^messages\/\d+\.md$/.test(each)).sort()) {
     const [first, ...body] = draft[path].split("\n"), [verb, object, status] = first.split(" "), folder = join(at, "..", "evidence", path.replace(/\.md$/, ""));
     const evidence = Object.keys(draft).filter((each) => each.startsWith(`${path.replace(/\.md$/, "")}/`)).map((each) => { const file = join(folder, each.split("/").at(-1)); put(file, draft[each]); return file; });
-    const text = body.join("\n").trimStart().replaceAll("<commit>", head(worktree));
+    const text = body.join("\n").trimStart().replaceAll("<this-commit>", head(worktree));
     const target = verb === "open" ? ["--about", object] : verb === "escalate" ? ["--cites", evidence[0]] : ["--thread", object === "new" ? opened : join(seat, "threads", `${object}.md`)];
     opened = say(text, "thread", verb, seat, "--role", role, ...target, ...(status ? ["--status", status] : []), ...(text ? ["--body", "-"] : []), ...evidence.flatMap((file) => ["--evidence", file]));
     assert.equal(opened.status, 0, opened.stderr);

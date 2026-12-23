@@ -2208,10 +2208,13 @@ function draftOf(role, draft, entry) {
   return { files, messages, message, threads: messages.filter(({ verb, object }) => ["reply", "close"].includes(verb) && object !== "new").map(({ object }) => `threads/${object}.md`) };
 }
 
+// What a draft writes for the commit its messages name, which none exists of yet.
+const THIS_COMMIT = "<this-commit>";
 // What a draft of `role` publishes, built from commits alone on the pipeline commit `tip` for a round at `commit`: its
 // files in one commit, the artifact and its supporting folder exactly as the draft holds them, then its messages in
 // another, each written as `rp thread` writes it, both commits with the draft's message. A message names the files'
-// commit, or the round's when they change nothing. The review council's threads are those its review head shows.
+// commit, or the round's when they change nothing, in its heading and wherever its body holds THIS_COMMIT. The review
+// council's threads are those its review head shows.
 // Returns `landed` and `changed`, as a landing brings them, and `threads`, those it wrote.
 async function publicationOf({ root, folder }, role, draft, { tip, commit }) {
   const artifact = artifactOf(role), changed = new Set(), at = (rel) => `${folder}/${rel}`;
@@ -2227,7 +2230,7 @@ async function publicationOf({ root, folder }, role, draft, { tip, commit }) {
   let opened = null;
   for (const { path, verb, object, status, body, evidence, folder: from } of draft.messages) {
     const command = `thread ${verb}`, stop = (reason) => fail(`${path}: ${reason}`);
-    const text = body && Buffer.from(body.toString("latin1").replaceAll("<commit>", named), "latin1");
+    const text = body && Buffer.from(body.toString("latin1").replaceAll(THIS_COMMIT, named), "latin1");
     const said = { body: (required) => text ?? (required ? stop("holds no message after its first line") : null), evidence, from };
     const target = () => { const rel = object === "new" ? opened ?? stop("no message before it opens a thread") : `threads/${object}.md`; return threadAt(seat, command, rel, rel); };
     try {
