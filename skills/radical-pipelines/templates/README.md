@@ -17,10 +17,10 @@ Every template may use:
 - `rp`: `node` and the absolute path of the `rp` script writing the assignment, the path one POSIX shell word: as written when every character in it is one a shell takes literally, quoted otherwise. Each template states the role's `rp` commands in the form `{{rp}} <command> {{pipeline-folder-arg}} --role {{role}}`.
 - `base-branch`: `config.json`'s `base-branch`.
 - `subagent-model`: the subagent model name the run gives the role, or empty.
-- `brief`: the lane's brief, or on a consolidation its profile's consolidation brief, its placeholders expanded, or empty.
+- `brief`: the lane's brief, its placeholders expanded, or empty.
 - `pipeline-folder`, `intent`, `spec`, `design-doc`: their paths in the role's worktree, as written; and `pipeline-folder-arg`, the pipeline folder's as one shell word, for a command line.
 - `later-inputs`: a list of the later inputs that target the role's artifact; a reviewer's lists every later input.
-- `owner-answers`: a list of the `answered` threads the role opened to `owner`, the required inputs of its artifact beside its later inputs; a lane's and a reviewer's hold none.
+- `owner-answers`: a list of the `answered` threads the role opened to `owner`, the required inputs of its artifact beside its later inputs; a reviewer's holds none.
 - `malformed-files`: a list of the frontier's `malformed` lines naming a file the role writes, as `rp check` prints them.
 - `guardrails`, `resources`: a list of the entries whose `profiles` include the role's profile, each `### <name>` over `- rule: <text>` or `- resource: <text>`, its placeholders expanded.
 - `commit-format`: the commit format, its placeholders expanded, or `An imperative subject line.` when the project sets none.
@@ -28,11 +28,9 @@ Every template may use:
 
 A producer's and the implementer's templates also use:
 
-- `mode`: `Produce`, `Respond`, `Consolidate`, or `Implement`; and the flags `produce`, `respond`, `consolidate`, and `implement`, true for the turn's mode.
+- `mode`: `Produce`, `Respond`, or `Implement`; and the flags `produce`, `respond`, and `implement`, true for the turn's mode.
 - `supporting-folder`, `write-to`: the role's supporting folder and artifact, in its worktree.
 - `changed-inputs`: a list of each changed input as `<path> — changed since <commit>`, `<commit>` the latest one on the role's branch at which the input is as its artifact's certification pins it, or absent when it pins none.
-- `lane-candidates`: a list of each production lane of the phase as `<lane> — <candidate path>`, in the pipeline worktree, followed by `, written after <lanes>` for a lane that comes after others.
-- `previous-candidates`: a list of the paths of a lane's previous candidates, in its worktree.
 - `threads`: a list of the threads awaiting the role.
 - `base-conflicts`: a list of the paths, from the repository root, that conflict when the base branch is merged into the turn commit; the implementer's alone holds any.
 

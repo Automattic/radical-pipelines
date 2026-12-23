@@ -25,16 +25,11 @@
 ## Materials
 
 - Intent: {{intent}}
-{{^lane}}
 - Later inputs: {{later-inputs}}
 - Owner's answers: {{owner-answers}}
-{{/lane}}
 {{#respond}}
 - Changed inputs: {{changed-inputs}}
 {{/respond}}
-{{#consolidate}}
-- Lane candidates: {{lane-candidates}}
-{{/consolidate}}
 
 ## Threads addressed to you
 
