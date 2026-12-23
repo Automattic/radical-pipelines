@@ -49,7 +49,8 @@
 //                         `blocked`, is the record's outcome; the record has none until that line is there.
 //
 //   Every file and folder written here appears whole or not at all, under a name beginning with a dot until it is whole:
-//   an interrupted command is run again. An answer is a seat's last write, so a post interrupted before it left no draft.
+//   an interrupted command is run again. The answer is a command's last write: a draft copied by a post that was
+//   interrupted before it is no posted draft, and the next post replaces it.
 //
 // WHAT RP.MJS KEEPS
 //
@@ -86,20 +87,22 @@
 //   runnerOf(members)
 //     The id of the runner.
 //
-// APPLYING: these write. Each, run again, changes nothing the first run did not.
+// APPLYING: these write. Each but openRound, run again, changes nothing the first run did not.
 //
 //   openRound(folder, { role, pipeline, commit, members, frontier })
-//     Creates the round, with no step yet, at a folder `newRoundFolder` gave.
+//     Creates the round, with no step yet, at a folder `newRoundFolder` gave. A folder that exists stops it.
 //   applyStep(folder, next, { guardrails, sameFiles })
 //     Applies any plan of an open round: `next` as firstStep or nextStep gave it, `over` aside. Writes thread.md; on `wake`
 //     also opens the step when it is new, marks `seats` woken, and assigns the runner its checks, before rp.mjs writes the
 //     assignments. Returns { assigned, checks }:
-//       assigned              whether this is the step that gives the checks to the runner: a review's Position, and in a
-//                             producer council the first Respond on a draft posted without --open that holds files
+//       assigned              whether this is a step that gives the runner checks: a review's Position, or in a producer
+//                             council the first Respond on a draft posted without --open that holds files, when
+//                             `guardrails` holds any
 //       checks                a list of { guardrail, folder, stands }: the records of this step, or in any step of a review
 //                             those of its Position. `stands`: its outcome is passed or failed, so nobody runs it again
-//     A record is reused when a check of the same text on the same files passed or failed, in any round of the council.
-//     Checks are assigned only while the runner is among `seats`.
+//     A record is reused when a check of the same text on the same files passed or failed, in any round of the council;
+//     otherwise the runner gets a new one, or this round's own that still has no outcome. Checks are assigned while the
+//     runner is among `seats`, and stay as they are after it answered.
 //       guardrails            the profile's guardrails marked `once`, each { name, text }, `text` expanded for the runner
 //       sameFiles(a, b)       for a review: whether two commits hold the same files but for the council's own threads; false
 //                             when the clone lacks one. A producer council compares commit ids and drafts, and never calls it
@@ -125,24 +128,345 @@
 //   RpError is the one class thrown on purpose, for what cannot be read, is malformed, or is refused, and nothing is written
 //   then. rp.mjs imports it as its own, so one `catch` serves both files.
 
-export class RpError extends Error {}
-const pending = (name) => () => { throw new RpError(`${name}: not built yet`); };
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import process from "node:process";
+import { isDeepStrictEqual } from "node:util";
 
+// What cannot be read, or a command used wrongly: stops the command.
+export class RpError extends Error {}
+const fail = (message) => { throw new RpError(message); };
+// A wrong use of `command`: what was wrong, then, on a line of its own, what to run instead.
+const wrong = (command, what, instead) => fail(`${command}: ${what}\n${instead}`);
+// A command line `command` does not take: what was wrong, then the command's form.
+const misused = (command, what) => wrong(command, what, `usage: node rp.mjs ${COUNCIL_COMMANDS[command].usage}`);
+
+// --- seats and steps --------------------------------------------------------------
+
+const REVIEWER = "reviewer";
+const COUNCIL_ROLES = ["spec-producer", "design-doc-producer", REVIEWER];
+const MEMBER_ID = /^[a-z0-9][a-z0-9-]*$/;
 export const SECRETARY = "secretary";
 export const roleNameOf = (role, id) => `${role}-${id}`;
 export const runnerOf = (members) => members[0];
-export const pathsOf = pending("pathsOf");
-export const readRound = pending("readRound");
-export const newRoundFolder = pending("newRoundFolder");
-export const earlierRounds = pending("earlierRounds");
-export const firstStep = pending("firstStep");
-export const nextStep = pending("nextStep");
-export const openRound = pending("openRound");
-export const applyStep = pending("applyStep");
-export const endTurn = pending("endTurn");
-export const continueRound = pending("continueRound");
+
+// The kinds of step the secretary answers, each with the next draft, and those every member answers.
+const DRAFTING = ["Merge", "Revise", "Settle"], TALKING = ["Position", "Respond"];
+const drafts = (step) => DRAFTING.includes(step.kind);
+const seatsOf = (role, members, kind) => (DRAFTING.includes(kind) ? [SECRETARY] : members).map((id) => roleNameOf(role, id));
+// The Respond steps on one draft before it is settled, the drafts of a round, and the turns in a row a seat may end
+// without answering a step. A stall's reason spells the last two out.
+const MAX_RESPONDS = 9, MAX_DRAFTS = 8, MAX_UNANSWERED = 3;
+
+// --- files ------------------------------------------------------------------------
+
+// The text of a file, or null when no file is at its path.
+function textOf(path) {
+  try { return readFileSync(path, "utf8"); }
+  catch (error) { if (error.code === "ENOENT" || error.code === "ENOTDIR") return null; fail(`cannot read ${path}: ${error.message}`); }
+}
+// The entries of a folder named by a number, ascending; none when the folder is missing.
+function numbersIn(folder) {
+  let names;
+  try { names = readdirSync(folder); }
+  catch (error) { if (error.code === "ENOENT") return []; fail(`cannot read ${folder}: ${error.message}`); }
+  return names.filter((name) => /^[1-9]\d*$/.test(name)).map(Number).sort((a, b) => a - b);
+}
+const nextIn = (folder) => join(folder, String((numbersIn(folder).at(-1) ?? 0) + 1));
+// The files under a folder, each as [path inside it, bytes], in one order; none when the folder is missing.
+function filesIn(folder, inner = "") {
+  if (!existsSync(join(folder, inner))) return [];
+  return readdirSync(join(folder, inner)).sort().flatMap((name) => {
+    const rel = join(inner, name);
+    return statSync(join(folder, rel)).isDirectory() ? filesIn(folder, rel) : [[rel, readFileSync(join(folder, rel))]];
+  });
+}
+// Copies a file or a folder, following its links, so nothing outside the copy can change it.
+function copyWhole(from, to, open = []) {
+  const stat = statSync(from), real = realpathSync(from);
+  if (stat.isFile()) return copyFileSync(from, to);
+  if (!stat.isDirectory()) fail(`${from} is no file or folder`);
+  if (open.includes(real)) fail(`${from} links back into itself`);
+  mkdirSync(to);
+  for (const name of readdirSync(from)) copyWhole(join(from, name), join(to, name), [...open, real]);
+}
+
+// A path beside `path` to make its contents at before they take its place.
+const scratchOf = (path) => join(dirname(path), `.${basename(path)}-${process.pid}-${Math.random().toString(36).slice(2)}.tmp`);
+// Writes the file or folder at `path` whole or not at all: `make` makes it at a scratch path, and `place` moves it.
+function writeWhole(path, make, place = renameSync) {
+  const scratch = scratchOf(path);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    make(scratch);
+    place(scratch, path);
+  } catch (error) {
+    if (error instanceof RpError) throw error;
+    fail(`cannot write ${path}: ${error.message}`);
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+}
+const jsonText = (data) => `${JSON.stringify(data, null, 2)}\n`;
+
+// --- the council folder -----------------------------------------------------------
+
+export const pathsOf = (folder) => ({ thread: join(folder, "thread.md"), draft: join(folder, "draft"), map: join(folder, "map.md"), member: (id) => join(folder, "members", id) });
+const postedDraft = (folder, n) => join(folder, "drafts", String(n));
+const checksIn = (folder) => join(folder, "checks");
+const roundPath = (folder) => join(folder, "round.json");
+
+export const newRoundFolder = (rounds) => nextIn(rounds);
+export const earlierRounds = (folder) => numbersIn(dirname(folder)).filter((n) => n < Number(basename(folder))).map((n) => join(dirname(folder), String(n)));
+
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isHash = (value) => typeof value === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
+// An object holding every one of `keys`, any of `optional`, and no other.
+function holding(value, at, keys, malformed, optional = []) {
+  if (!isObject(value)) malformed(`${at}: must be a JSON object`);
+  for (const key of keys) if (!Object.hasOwn(value, key)) malformed(`${at}: missing ${key}`);
+  for (const key of Object.keys(value)) if (![...keys, ...optional].includes(key)) malformed(`${at}: unexpected key: ${key}`);
+  return value;
+}
+const jsonOf = (text, malformed) => { try { return JSON.parse(text); } catch (error) { return malformed(`not valid JSON: ${error.message}`); } };
+
+// The data of a round, each check naming what is malformed through `malformed(reason)`, which throws.
+function roundOf(data, malformed) {
+  const { role, pipeline, commit, members, frontier, steps } = holding(data, "round", ["role", "pipeline", "commit", "members", "frontier", "steps"], malformed);
+  if (!COUNCIL_ROLES.includes(role)) malformed(`role: must be one of ${COUNCIL_ROLES.join(", ")}`);
+  if (typeof pipeline !== "string" || !isAbsolute(pipeline)) malformed("pipeline: must be an absolute path");
+  if (!isHash(commit)) malformed("commit: must be a full commit hash");
+  if (!Array.isArray(members) || members.length < 2 || new Set(members).size !== members.length || !members.every((id) => typeof id === "string" && MEMBER_ID.test(id) && id !== SECRETARY))
+    malformed(`members: must be two or more member ids, each once and none ${SECRETARY}`);
+  if (!isObject(frontier)) malformed("frontier: must be a JSON object");
+  if (!Array.isArray(steps)) malformed("steps: must be a list");
+  for (const [i, step] of steps.entries()) {
+    const at = `steps.${i + 1}`;
+    holding(step, at, ["kind", "seats", "woken", "unanswered", "checks"], malformed);
+    if (![...DRAFTING, ...TALKING].includes(step.kind)) malformed(`${at}.kind: must be one of ${[...TALKING, ...DRAFTING].join(", ")}`);
+    if (!isDeepStrictEqual(step.seats, seatsOf(role, members, step.kind))) malformed(`${at}.seats: must be ${seatsOf(role, members, step.kind).join(", ")}`);
+    if (!Array.isArray(step.woken) || !step.woken.every((seat) => step.seats.includes(seat))) malformed(`${at}.woken: must be a list of the step's seats`);
+    if (!isObject(step.unanswered) || !Object.entries(step.unanswered).every(([seat, count]) => step.seats.includes(seat) && Number.isInteger(count) && count > 0))
+      malformed(`${at}.unanswered: must give seats of the step a count above 0`);
+    if (!Array.isArray(step.checks) || !step.checks.every((record) => typeof record === "string" && isAbsolute(record))) malformed(`${at}.checks: must be a list of absolute paths`);
+  }
+  return data;
+}
+export function readRound(folder) {
+  const path = roundPath(folder), text = textOf(path);
+  if (text === null) return existsSync(folder) ? fail(`cannot read ${path}: missing`) : null;
+  const malformed = (reason) => fail(`${path}: ${reason}`);
+  return roundOf(jsonOf(text, malformed), malformed);
+}
+const writeRound = (folder, round) => writeWhole(roundPath(folder), (scratch) => writeFileSync(scratch, jsonText(round)));
+
+// A seat's answer to step `n`, or null: how it answered, and its message.
+const answerPath = (folder, n, seat) => join(folder, "answers", String(n), seat);
+function answerOf(folder, n, seat) {
+  const path = answerPath(folder, n, seat), text = textOf(path);
+  if (text === null) return null;
+  const [kind] = text.split("\n", 1);
+  if (!["post", "open", "ready"].includes(kind)) fail(`${path}: its first line must be post, open, or ready`);
+  return { kind, message: text.slice(kind.length + 1) };
+}
+// Each step's answers, in the order of its seats, a missing one null.
+const answersOf = (folder, round) => round.steps.map((step, i) => step.seats.map((seat) => answerOf(folder, i + 1, seat)));
+
+// The thread: every answer of the finished steps, in order.
+function threadOf(folder, round) {
+  const answers = answersOf(folder, round);
+  return round.steps.flatMap((step, i) => {
+    if (!answers[i].every(Boolean)) return [];
+    const draft = drafts(step) ? `: draft ${round.steps.slice(0, i + 1).filter(drafts).length}` : "";
+    return [`# Step ${i + 1}: ${step.kind}\n`, ...step.seats.map((seat, at) => {
+      const { kind, message } = answers[i][at], heading = `## Step ${i + 1}, ${seat.slice(round.role.length + 1)}${draft}`;
+      return kind === "ready" ? `${heading}: ready\n` : `${heading}${kind === "open" ? ", with open blocks" : ""}\n\n${message.trimEnd()}\n`;
+    })];
+  }).join("\n");
+}
+
+// --- what comes next --------------------------------------------------------------
+
+export const firstStep = (role, members) => ({ action: "wake", step: 1, kind: "Position", seats: seatsOf(role, members, "Position"), draft: null });
+
+// What comes next in `round`, whoever is configured.
+function stepAfter(folder, round) {
+  const { role, members, steps } = round, n = steps.length, last = steps.at(-1);
+  if (!last) return firstStep(role, members);
+  const answers = answersOf(folder, round), missing = last.seats.filter((_, at) => !answers[n - 1][at]);
+  const posted = steps.filter(drafts).length - (drafts(last) && missing.length ? 1 : 0), draft = posted ? postedDraft(folder, posted) : null;
+  const wake = (step, kind, seats = seatsOf(role, members, kind)) => ({ action: "wake", step, kind, seats, draft });
+  const silent = missing.find((seat) => last.unanswered[seat] >= MAX_UNANSWERED);
+  if (silent) return { action: "stalled", reason: `${silent} ended three turns without answering` };
+  if (missing.length) return wake(n, last.kind, missing);
+  if (last.kind === "Position") return wake(n + 1, "Merge");
+  if (drafts(last)) return wake(n + 1, "Respond");
+  // The Respond steps on the last draft: when the first is all `ready`, nobody has posted about it.
+  const drafted = steps.findLastIndex(drafts), responds = n - 1 - drafted, ready = answers[n - 1].every((answer) => answer.kind === "ready");
+  if (ready && responds === 1 && answers[drafted][0].kind !== "open") return { action: "land", draft };
+  if (!ready && responds < MAX_RESPONDS) return wake(n + 1, "Respond");
+  if (posted >= MAX_DRAFTS) return { action: "stalled", reason: "eight drafts without agreement" };
+  return wake(n + 1, responds > 1 && responds < MAX_RESPONDS ? "Revise" : "Settle");
+}
+export function nextStep(folder, members) {
+  const round = readRound(folder);
+  return round && isDeepStrictEqual(members, round.members) ? stepAfter(folder, round) : { action: "over" };
+}
+
+// --- checks -----------------------------------------------------------------------
+
+// The check a record is of, and its outcome, or null when it has none.
+function checkOf(record) {
+  const path = join(record, "check.json"), malformed = (reason) => fail(`${path}: ${reason}`);
+  const check = holding(jsonOf(textOf(path) ?? fail(`cannot read ${path}: missing`), malformed), "check", ["guardrail", "text", "commit"], malformed, ["draft"]);
+  for (const key of ["guardrail", "text"]) if (typeof check[key] !== "string") malformed(`${key}: must be a string`);
+  if (!isHash(check.commit)) malformed("commit: must be a full commit hash");
+  if ("draft" in check && !(Number.isInteger(check.draft) && check.draft > 0)) malformed("draft: must be the number of a draft");
+  return check;
+}
+const OUTCOMES = ["passed", "failed", "blocked"];
+const outcomeOf = (record) => { const line = textOf(join(record, "outcome.md"))?.split("\n", 1)[0].trim(); return OUTCOMES.includes(line) ? line : null; };
+// A record whose run judged the files: nobody runs its check on them again.
+const stands = (record) => ["passed", "failed"].includes(outcomeOf(record));
+
+// The number of the draft step `n` gives the runner to check, 0 for a review, whose Position checks the round's commit;
+// null when the step gives it no check. A producer council's checks run in the first Respond step on a draft posted to be
+// confirmed that holds files.
+function checkedDraft(folder, round, n) {
+  const { kind } = round.steps[n - 1], before = round.steps[n - 2];
+  if (round.role === REVIEWER) return kind === "Position" ? 0 : null;
+  if (kind !== "Respond" || !drafts(before) || answerOf(folder, n - 1, before.seats[0]).kind === "open") return null;
+  const draft = round.steps.slice(0, n).filter(drafts).length;
+  return filesIn(join(postedDraft(folder, draft), "files")).length ? draft : null;
+}
+
+// The record that answers for the guardrail in a step that checks `draft` (§ checkedDraft): of those of the same text on
+// the same files, one that stands in any round, else one of this round still without an outcome, else a new one.
+function recordFor(folder, round, draft, { name, text }, sameFiles) {
+  const files = draft && filesIn(join(postedDraft(folder, draft), "files"));
+  const same = (at, check) => check.text === text && (draft
+    ? check.commit === round.commit && isDeepStrictEqual(filesIn(join(postedDraft(at, check.draft), "files")), files)
+    : check.commit === round.commit || sameFiles(check.commit, round.commit));
+  const records = [folder, ...earlierRounds(folder).reverse()].flatMap((at) => numbersIn(checksIn(at)).reverse().map((n) => ({ at, record: join(checksIn(at), String(n)) })))
+    .filter(({ at, record }) => same(at, checkOf(record)));
+  const kept = records.find(({ record }) => stands(record)) ?? records.find(({ at, record }) => at === folder && !outcomeOf(record));
+  if (kept) return kept.record;
+  const record = nextIn(checksIn(folder));
+  writeWhole(record, (scratch) => {
+    mkdirSync(scratch);
+    writeFileSync(join(scratch, "check.json"), jsonText({ guardrail: name, text, commit: round.commit, ...(draft ? { draft } : {}) }));
+  });
+  return record;
+}
+
+// --- applying ---------------------------------------------------------------------
+
+export function openRound(folder, { role, pipeline, commit, members, frontier }) {
+  const round = roundOf({ role, pipeline, commit, members, frontier, steps: [] }, (reason) => fail(`cannot open the round ${folder}: ${reason}`));
+  if (existsSync(folder)) fail(`cannot open the round ${folder}: it exists`);
+  writeWhole(folder, (scratch) => { mkdirSync(scratch); writeFileSync(roundPath(scratch), jsonText(round)); });
+}
+
+export function applyStep(folder, next, { guardrails = [], sameFiles } = {}) {
+  const round = readRound(folder) ?? fail(`cannot read ${folder}: missing`);
+  writeWhole(pathsOf(folder).thread, (scratch) => writeFileSync(scratch, threadOf(folder, round)));
+  if (next.action !== "wake") return { assigned: false, checks: [] };
+  if (next.step > round.steps.length) round.steps.push({ kind: next.kind, seats: next.seats, woken: [], unanswered: {}, checks: [] });
+  const step = round.steps[next.step - 1], draft = checkedDraft(folder, round, next.step);
+  step.woken = step.seats.filter((seat) => step.woken.includes(seat) || next.seats.includes(seat));
+  if (draft !== null && next.seats.includes(roleNameOf(round.role, runnerOf(round.members))))
+    step.checks = guardrails.map((guardrail) => recordFor(folder, round, draft, guardrail, sameFiles));
+  writeRound(folder, round);
+  const { checks } = round.role === REVIEWER ? round.steps[0] : step;
+  return { assigned: step.checks.length > 0, checks: checks.map((record) => ({ guardrail: checkOf(record).guardrail, folder: record, stands: stands(record) })) };
+}
+
+export function endTurn(folder, seat) {
+  const round = readRound(folder), last = round?.steps.at(-1);
+  if (!last?.woken.includes(seat)) return;
+  last.woken = last.woken.filter((each) => each !== seat);
+  if (!answerOf(folder, round.steps.length, seat)) last.unanswered[seat] = (last.unanswered[seat] ?? 0) + 1;
+  writeRound(folder, round);
+}
+
+export function continueRound(folder) {
+  const round = readRound(folder), last = round?.steps.at(-1);
+  if (!round) return false;
+  if (last) last.unanswered = {};
+  if (stepAfter(folder, round).action === "stalled") return false;
+  writeRound(folder, round);
+  return true;
+}
+
+// --- commands ---------------------------------------------------------------------
+
+const answered = (command, n) => wrong(command, `you have answered step ${n}`, "end your turn");
+// The turn a command answers: the round, the step `--step` names, which is the round's last, and the seat `--role` names,
+// which has not answered it.
+function turnOf(args, command) {
+  const given = args._[0] ?? misused(command, "missing <council folder>"), seat = args.role ?? misused(command, "missing --role <seat>");
+  if (!/^[1-9]\d*$/.test(args.step ?? misused(command, "missing --step <n>"))) misused(command, `--step names a step by its number: ${args.step}`);
+  const folder = resolve(process.cwd(), given), n = Number(args.step);
+  const round = readRound(folder) ?? wrong(command, `no council folder: ${given}`, "give the council folder your assignment names");
+  const { role, members, steps } = round, seats = [...members, SECRETARY].map((id) => roleNameOf(role, id)), step = steps[n - 1];
+  if (!seats.includes(seat)) wrong(command, `${seat} has no seat in this council`, `give --role your own role name: ${seats.join(", ")}`);
+  if (n > steps.length) wrong(command, `step ${n} has not begun`, "give --step the number your assignment states");
+  if (n < steps.length) wrong(command, `step ${n} is over`, "end your turn");
+  if (!step.seats.includes(seat)) wrong(command, `${seat} has no turn in step ${n}, ${step.kind}`, "end your turn");
+  if (answerOf(folder, n, seat)) answered(command, n);
+  return { folder, round, n, step, seat };
+}
+// Records a seat's answer, its last write: only one is ever recorded.
+function record({ folder, n, seat }, command, kind, message = "") {
+  const path = answerPath(folder, n, seat);
+  writeWhole(path, (scratch) => writeFileSync(scratch, Buffer.concat([Buffer.from(`${kind}\n`), Buffer.from(message)])), (scratch) => {
+    try { linkSync(scratch, path); } catch (error) { if (error.code === "EEXIST") answered(command, n); throw error; }
+  });
+  process.stdout.write(`step ${n} answered: end your turn\n`);
+}
+// The message `--body` gives: the bytes of the file it names, against the process directory, or of standard input for `-`.
+function messageOf(args, command) {
+  const given = args.body ?? misused(command, "missing --body <file | ->"), where = given === "-" ? "standard input" : given;
+  let message;
+  try { message = readFileSync(given === "-" ? 0 : resolve(process.cwd(), given)); } catch (error) { fail(`cannot read ${where}: ${error.message}`); }
+  return /\S/.test(message.toString("utf8")) ? message : wrong(command, `the message ${given === "-" ? "on standard input" : `in ${given}`} is empty`,
+    "write it on standard input, or in the file --body names, and run the command again");
+}
+// Freezes the secretary's draft and map as the round's next posted draft, once `accept` lets the copy through. A copy
+// already at its path is of a post interrupted before its answer, which nobody has read.
+async function freeze({ folder, round, n, seat }, command, accept) {
+  const { draft, map } = pathsOf(folder), posted = postedDraft(folder, round.steps.filter(drafts).length), scratch = scratchOf(posted);
+  for (const [what, path] of [["draft", draft], ["map", map]]) if (!existsSync(path)) wrong(command, `no ${what} at ${path}`, "write it there, and run the command again");
+  const copying = (action) => { try { action(); } catch (error) { if (error instanceof RpError) throw error; fail(`cannot copy ${draft} to ${posted}: ${error.message}`); } };
+  try {
+    copying(() => { mkdirSync(dirname(posted), { recursive: true }); copyWhole(draft, scratch); copyWhole(map, join(scratch, "map.md")); });
+    await accept(round, scratch);
+    if (answerOf(folder, n, seat)) answered(command, n);
+    copying(() => { rmSync(posted, { recursive: true, force: true }); renameSync(scratch, posted); });
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+}
+
+async function cmdPost(args, publishable) {
+  const command = "council post", turn = turnOf(args, command);
+  if (args.open && !drafts(turn.step)) wrong(command, "--open is the secretary's, for a draft that holds an open block", "run the command again without --open");
+  const message = messageOf(args, command);
+  if (drafts(turn.step)) await freeze(turn, command, async (round, draft) => {
+    if (args.open) return;
+    try { await publishable(round, draft); }
+    catch (error) { if (error instanceof RpError) wrong(command, `the draft cannot be published: ${error.message}`, `correct it in ${pathsOf(turn.folder).draft}, and run the command again`); throw error; }
+  });
+  record(turn, command, args.open ? "open" : "post", message);
+}
+
+function cmdReady(args) {
+  const command = "council ready", turn = turnOf(args, command), { round, step, seat } = turn;
+  if (step.kind !== "Respond") wrong(command, `${step.kind} is answered with a message`, `run node rp.mjs ${COUNCIL_COMMANDS["council post"].usage}`);
+  const unpassed = seat === roleNameOf(round.role, runnerOf(round.members)) && step.checks.find((each) => outcomeOf(each) !== "passed");
+  if (unpassed) wrong(command, `${checkOf(unpassed).guardrail} has not passed: ${join(unpassed, "outcome.md")} ${outcomeOf(unpassed) ? `says ${outcomeOf(unpassed)}` : `has no first line ${OUTCOMES.join(", ")}`}`,
+    "run the check when it has no outcome; when it failed, post its result with council post; when it is blocked, report it as a blocker");
+  record(turn, command, "ready");
+}
+
 export const COUNCIL_COMMANDS = {
-  "council post": { run: pending("council post"), usage: "council post <council folder> --role <seat> --step <n> --body <file | -> [--open]",
+  "council post": { run: cmdPost, usage: "council post <council folder> --role <seat> --step <n> --body <file | -> [--open]",
     options: { "--role": "value", "--step": "value", "--body": "value", "--open": "flag" } },
-  "council ready": { run: pending("council ready"), usage: "council ready <council folder> --role <seat> --step <n>", options: { "--role": "value", "--step": "value" } },
+  "council ready": { run: cmdReady, usage: "council ready <council folder> --role <seat> --step <n>", options: { "--role": "value", "--step": "value" } },
 };
