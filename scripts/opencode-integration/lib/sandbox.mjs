@@ -26,6 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STUB_MODELS } from "./stub-provider.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 // A configured plugin path must be a directory opencode resolves to an
@@ -137,8 +138,9 @@ function xdgEnv(sandboxDir) {
 /**
  * Write the sandbox's `opencode.json`: the plugin loaded from this
  * repository's actual `opencode/plugin.mjs` (a local path, so no npm/git
- * install is needed for the core suite), and the offline OpenAI-compatible
- * stub provider core flows run against.
+ * install is needed for the core suite), the offline OpenAI-compatible stub
+ * provider core flows run against, and the subagent depth RP's installation
+ * requires.
  *
  * @param {{ xdgConfigHome: string, stubPort: number }} options Where to
  *   write the config, and the stub provider's port.
@@ -160,9 +162,11 @@ function writeSandboxConfig({ xdgConfigHome, stubPort }) {
             name: "RP integration stub",
             package: "@opencode/ai/providers/openai-compatible",
             settings: { baseURL: `http://127.0.0.1:${stubPort}/v1`, apiKey: "hermetic-dummy-key" },
-            models: { "stub-model": { name: "Stub Model" } },
+            models: Object.fromEntries(STUB_MODELS.map((id) => [id, { name: id }])),
           },
         },
+        // What RP's installation asks for, so a role can start its own subagents.
+        experimental: { subagent_depth: 2 },
       },
       null,
       2,

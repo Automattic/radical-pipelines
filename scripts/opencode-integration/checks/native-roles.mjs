@@ -5,26 +5,30 @@
  * the `subagent` tool runs there; a finished child is woken again by
  * `sessionID`; a background run notifies its parent when it ends;
  * interrupting the child stops it and keeps its session, which its parent
- * lists among its children; and an automation created through Code Mode
- * targets the session that created it, is listed until deleted, and starts
- * a turn there with its prompt.
+ * lists among its children; a council's secretary and members, two of them
+ * of one profile, each keep a session and a Git worktree of their own across
+ * wakes, and a member's own subagent runs on the model the member names; and
+ * an automation created through Code Mode targets the session that created
+ * it, is listed until deleted, and starts a turn there with its prompt.
  */
 
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCheck } from "../lib/check-runner.mjs";
 import {
   createSession,
   driveToolCall,
+  getMessages,
   getSession,
   pollMessages,
   pollToolResult,
   request,
   waitForIdle,
 } from "../lib/api-client.mjs";
-import { nativeToolPrompt } from "../lib/stub-provider.mjs";
+import { nativeToolPrompt, turnRequest } from "../lib/stub-provider.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -35,33 +39,28 @@ const PROFILE = `radical-pipelines/${readdirSync(join(REPO_ROOT, "agents"))
 
 const MODEL = "stub/stub-model";
 
+/** The model a member names for its own subagent, other than its own. */
+const HELPER_MODEL = "stub/stub-helper-model";
+
 /** A unique nonce for one driven tool call. */
 const nonce = () => `n${Date.now()}${Math.random().toString(36).slice(2)}`;
 
 /**
  * Run every check in this group.
  *
- * @param {{ server: object, projectDir: string, results: Array }} ctx
+ * @param {{ server: object, stub: object, sandboxDir: string, projectDir: string, results: Array }} ctx
  * @returns {Promise<void>}
  */
 export async function run(ctx) {
-  const { server, projectDir, results } = ctx;
+  const { server, stub, sandboxDir, projectDir, results } = ctx;
   const worktree = join(projectDir, ".worktrees", "seat");
   mkdirSync(worktree, { recursive: true });
   let orchestrator;
   let childID;
 
   await runCheck(results, "a child created for the orchestrator and moved into a worktree runs there through subagent", async () => {
-    orchestrator = await createSession(server, {
-      agent: "build",
-      directory: projectDir,
-      model: { providerID: "stub", id: "stub-model" },
-    });
-    const created = await request(server, "POST", "/api/session", { parentID: orchestrator.id, title: "seated role", agent: PROFILE });
-    assert.equal(created.status, 200, `session create returned ${created.status}`);
-    childID = created.body.data.id;
-    const moved = await request(server, "POST", `/api/session/${childID}/move`, { directory: worktree });
-    assert.ok(moved.status >= 200 && moved.status < 300, `move returned ${moved.status}`);
+    orchestrator = await createOrchestrator(projectDir);
+    childID = await seatChild(orchestrator.id, { agent: PROFILE, title: "seated role", directory: worktree });
 
     const shellNonce = nonce();
     const result = await driveToolCall(server, orchestrator.id, "subagent", {
@@ -78,23 +77,7 @@ export async function run(ctx) {
   });
 
   await runCheck(results, "a finished child is woken by sessionID in the background and its end notifies the parent", async () => {
-    await waitForIdle(server, orchestrator.id);
-    const result = await driveToolCall(server, orchestrator.id, "subagent", {
-      agent: PROFILE,
-      description: "seated role",
-      sessionID: childID,
-      model: MODEL,
-      background: true,
-      prompt: "continue",
-    });
-    assert.equal(result.error, undefined, `subagent failed: ${result.error?.message}`);
-    await pollMessages(
-      server,
-      orchestrator.id,
-      (messages) =>
-        messages.find((message) => message.metadata?.source === "subagent" && message.metadata.childID === childID && message.metadata.state === "completed"),
-      { label: "the completion notification in the parent" },
-    );
+    await wake(orchestrator.id, { id: childID, agent: PROFILE, title: "seated role" }, "continue");
     assert.equal((await getSession(server, childID)).location?.directory, worktree, "the seat survives a wake");
   });
 
@@ -102,11 +85,50 @@ export async function run(ctx) {
     const interrupted = await request(server, "POST", `/api/session/${childID}/interrupt`);
     assert.equal(interrupted.status, 200, `interrupt returned ${interrupted.status}`);
     assert.equal(typeof interrupted.body.interrupted, "boolean");
-    const children = await request(server, "GET", `/api/session?parentID=${encodeURIComponent(orchestrator.id)}`);
-    assert.equal(children.status, 200, `children list returned ${children.status}`);
-    assert.ok(children.body.data.some((session) => session.id === childID), "the parent lists the child");
+    assert.ok((await childrenOf(orchestrator.id)).some((session) => session.id === childID), "the parent lists the child");
     const messages = await request(server, "GET", `/api/session/${childID}/message`);
     assert.ok(messages.status === 200 && messages.body.data.length > 0, "the child's transcript remains");
+  });
+
+  let council;
+
+  await runCheck(results, "a secretary and two members of one profile, each seated in its own worktree, each answer both wakes by their own sessionID there", async () => {
+    council = await seatCouncil(join(sandboxDir, "council-project"));
+    // Every seat's first turn before any seat's second: a wake must tell a seat from the others already there.
+    for (let turn = 0; turn < 2; turn++)
+      for (const seat of council.seats) {
+        const readNonce = nonce();
+        seat.turns.push(readNonce);
+        await wake(council.orchestrator.id, seat, nativeToolPrompt("shell", { command: `pwd && cat "$(git rev-parse --git-path rp/${seat.profile}.md)"` }, readNonce));
+        const read = await pollToolResult(server, seat.id, readNonce, { label: `${seat.title}'s assignment` });
+        assert.equal(read.text?.trim(), `${seat.directory}\n${seat.title}'s assignment`);
+      }
+    for (const seat of council.seats) {
+      const calls = (await getMessages(server, seat.id, { order: "asc" })).flatMap((message) => message.content ?? []).filter((part) => part.type === "tool");
+      assert.deepEqual(calls.map((part) => part.id), seat.turns.map((turn) => `call_${turn}`), `${seat.title}'s session holds its own two turns alone`);
+      assert.equal((await getSession(server, seat.id)).location?.directory, seat.directory, "the seat survives a wake");
+    }
+    const listed = (await childrenOf(council.orchestrator.id)).map((session) => [session.title, session.id]);
+    assert.deepEqual(Object.fromEntries(listed), Object.fromEntries(council.seats.map((seat) => [seat.title, seat.id])), "the orchestrator finds each seat by its title");
+  });
+
+  await runCheck(results, "a member's own subagent runs in the member's worktree on the model the member names", async () => {
+    const member = council.seats.at(-1);
+    const helperNonce = nonce();
+    const launchNonce = nonce();
+    const task = nativeToolPrompt("shell", { command: "pwd" }, helperNonce);
+    const launch = nativeToolPrompt("subagent", { agent: "general", description: "helper", model: HELPER_MODEL, prompt: task }, launchNonce);
+    await wake(council.orchestrator.id, member, launch);
+    const launched = await pollToolResult(server, member.id, launchNonce, { label: "the member's subagent call" });
+    assert.equal(launched.error, undefined, `the member's subagent failed: ${launched.error?.message}`);
+
+    const helpers = await childrenOf(member.id);
+    assert.equal(helpers.length, 1, "the member has one subagent");
+    const pwd = await pollToolResult(server, helpers[0].id, helperNonce, { label: "the helper's pwd" });
+    assert.equal(pwd.text?.trim(), member.directory);
+    // What the provider was asked for, not what the session says of itself.
+    const modelOf = (text) => `stub/${turnRequest(stub.chatRequests(), text)?.model}`;
+    assert.deepEqual({ member: modelOf(launch), helper: modelOf(task) }, { member: MODEL, helper: HELPER_MODEL });
   });
 
   await runCheck(results, "an interval automation created through Code Mode targets the orchestrator, is listed, and deleting it removes it", async () => {
@@ -125,6 +147,97 @@ export async function run(ctx) {
     const answered = await pollToolResult(server, orchestrator.id, tickNonce, { label: "the turn the automation's prompt starts in the orchestrator" });
     assert.equal(answered.error, undefined, `the tick's turn failed: ${answered.error?.message}`);
   });
+
+  /**
+   * Create the session that stands for the orchestrator.
+   *
+   * @param {string} directory
+   * @returns {Promise<object>} The created `SessionInfo`.
+   */
+  function createOrchestrator(directory) {
+    return createSession(server, { agent: "build", directory, model: { providerID: "stub", id: "stub-model" } });
+  }
+
+  /**
+   * Create a child of `parentID` and move it into `directory`.
+   *
+   * @param {string} parentID
+   * @param {{ agent: string, title: string, directory: string }} seat
+   * @returns {Promise<string>} The child's session ID.
+   */
+  async function seatChild(parentID, { agent, title, directory }) {
+    const created = await request(server, "POST", "/api/session", { parentID, title, agent });
+    assert.equal(created.status, 200, `session create returned ${created.status}`);
+    const { id } = created.body.data;
+    const moved = await request(server, "POST", `/api/session/${id}/move`, { directory });
+    assert.ok(moved.status >= 200 && moved.status < 300, `move returned ${moved.status}`);
+    return id;
+  }
+
+  /**
+   * Seat a council in a new Git repository: a secretary in the pipeline's
+   * worktree and two members of one profile, each in a detached worktree of
+   * its own, every worktree holding its seat's assignment in its private Git
+   * directory.
+   *
+   * @param {string} repository The path to create the repository at.
+   * @returns {Promise<{ orchestrator: object, seats: Array<{ id: string, agent: string, profile: string, title: string, directory: string, turns: string[] }> }>}
+   *   `turns` is for the nonces of the turns a check drives in the seat.
+   */
+  async function seatCouncil(repository) {
+    const git = (directory, ...args) =>
+      execFileSync("git", ["-c", "user.name=RP Test", "-c", "user.email=rp-test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: directory, encoding: "utf8" }).trim();
+    mkdirSync(repository);
+    git(repository, "init", "--quiet", "--initial-branch=main");
+    git(repository, "commit", "--quiet", "--allow-empty", "-m", "base");
+    const orchestrator = await createOrchestrator(repository);
+    const seats = [];
+    for (const [profile, title, name, ...checkout] of [
+      ["secretary", "demo spec-producer secretary", "demo", "-b", "demo"],
+      ["spec-producer", "demo spec-producer a", "demo-spec-a", "--detach"],
+      ["spec-producer", "demo spec-producer b", "demo-spec-b", "--detach"],
+    ]) {
+      const directory = join(repository, ".worktrees", name);
+      git(repository, "worktree", "add", "--quiet", ...checkout, directory);
+      const assignment = join(git(directory, "rev-parse", "--absolute-git-dir"), "rp", `${profile}.md`);
+      mkdirSync(dirname(assignment));
+      writeFileSync(assignment, `${title}'s assignment\n`);
+      const agent = `radical-pipelines/${profile}`;
+      seats.push({ id: await seatChild(orchestrator.id, { agent, title, directory }), agent, profile, title, directory, turns: [] });
+    }
+    return { orchestrator, seats };
+  }
+
+  /**
+   * Wake a child in the background through its parent's `subagent` tool, and
+   * wait for the notification that this run of it completed.
+   *
+   * @param {string} parentID
+   * @param {{ id: string, agent: string, title: string }} seat
+   * @param {string} text The message that starts the turn.
+   * @returns {Promise<void>}
+   */
+  async function wake(parentID, { id, agent, title }, text) {
+    const notified = (messages) =>
+      messages.filter((message) => message.metadata?.source === "subagent" && message.metadata.childID === id && message.metadata.state === "completed").length;
+    await waitForIdle(server, parentID);
+    const before = notified(await getMessages(server, parentID));
+    const result = await driveToolCall(server, parentID, "subagent", { agent, description: title, sessionID: id, model: MODEL, background: true, prompt: text });
+    assert.equal(result.error, undefined, `subagent failed: ${result.error?.message}`);
+    await pollMessages(server, parentID, (messages) => notified(messages) > before, { label: `the completion notification of ${title} in its parent` });
+  }
+
+  /**
+   * List a session's children.
+   *
+   * @param {string} parentID
+   * @returns {Promise<Array<object>>}
+   */
+  async function childrenOf(parentID) {
+    const children = await request(server, "GET", `/api/session?parentID=${encodeURIComponent(parentID)}`);
+    assert.equal(children.status, 200, `children list returned ${children.status}`);
+    return children.body.data;
+  }
 
   /**
    * Run Code Mode `code` in the orchestrator through `execute`.
