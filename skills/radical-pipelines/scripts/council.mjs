@@ -310,7 +310,7 @@ function answerOf(folder, n, seat) {
   const path = answerPath(folder, n, seat), text = textOf(path);
   if (text === null) return null;
   const [first] = text.split("\n", 1), [kind, digest] = first.split(" ");
-  if (!["post", "open", "ready"].includes(kind) || (digest !== undefined && !isDigest(digest))) fail(`${path}: its first line must be post, open, or ready, and after a draft's its digest`);
+  if (!["post", "open", "ready"].includes(kind) || (digest !== undefined && !isDigest(digest))) fail(`${path}: its first line must be post, open, or ready, and after a posted draft's, the digest of its copy`);
   return { kind, digest, message: text.slice(first.length + 1) };
 }
 // Each step's answers, in the order of its seats; in the last step alone one may be missing, null.
