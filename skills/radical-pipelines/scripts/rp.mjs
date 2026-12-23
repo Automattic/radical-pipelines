@@ -1384,7 +1384,7 @@ function assignmentOf(ctx, wake, tip, reviewHead, step = null) {
     try { template = readFileSync(path, "utf8"); } catch (error) { fail(`cannot read ${path}: ${error.message}`); }
     return fill(template, given, path);
   };
-  const seated = step || secretary ? { ...seatValuesOf(wake, step, { artifact, at, later, config }), ...values } : values;
+  const seated = step || secretary ? { ...seatValuesOf(wake, step, { artifact, at, later }), ...values } : values;
   const text = secretary ? filled(SECRETARY, { ...seated, ...secretaryValuesOf(wake, step, artifact) }) : own ? `${filled(templateName, seated)}\n${filled("council-member", { ...seated, ...memberValuesOf(wake, step, artifact, config) })}` : filled(templateName, values);
   files.unshift([join(gitDir, "rp", `${wake.profile}.md`), text]);
   return files;
@@ -1668,7 +1668,7 @@ function openRoundOf(record, config) {
 // round, whatever the frontier. `round` is the round whose step it is, and `held` says that the open one goes on behind it.
 async function planOf(ctx) {
   const { root, folder, pipelinesRoot, tip, state, frontier: entries, pipelineBranch, record, main } = ctx, { config } = state;
-  const plan = { entries, land: [], stalled: null, fix: [], removals: [], branches: [], creations: [], moves: [], closing: [], wakes: [], started: [], round: null, held: false };
+  const plan = { ...noActions(), entries, land: [], stalled: null, fix: [], wakes: [], started: [], round: null, held: false };
 
   // The review branch holding unlanded commits is never moved back or rebuilt: its turn lands, or its author repairs what
   // its landing would reject. A round's turn on it holds no commit.
@@ -1761,6 +1761,8 @@ async function planOf(ctx) {
   return plan;
 }
 // The phases of the woken roles, ascending.
+// What a plan does to worktrees and branches (§ actionLines), nothing yet: `next`, `start`, and `close` each fill in theirs.
+const noActions = () => ({ removals: [], branches: [], creations: [], moves: [], councils: null, closing: [] });
 const phasesOf = (wakes) => [...new Set(wakes.map((wake) => wake.role.phase))].sort((a, b) => a - b);
 
 // The lines of what a plan does to worktrees and branches: the hooks to fire before applying it, its actions in the
@@ -1776,7 +1778,7 @@ function actionLines(plan) {
   return { before: hooks("before"), after: hooks("after"), actions: [...plan.removals.map(remove),
     ...plan.branches.map((branch) => branch.action === "delete" ? `delete-branch ${branch.branch}` : `${branch.action}-branch ${branch.branch} ${branch.head ? headText(branch.head) : branch.target}`),
     ...plan.creations.map(({ role, branch, path, head }) => `create-worktree ${role.name} ${branch ?? headText(head)} ${path}`),
-    ...(plan.moves ?? []).map(({ role, path, head }) => `move-worktree ${role.name} ${headText(head)} ${path}`),
+    ...plan.moves.map(({ role, path, head }) => `move-worktree ${role.name} ${headText(head)} ${path}`),
     ...(plan.councils ? [`remove-council ${plan.councils}`] : []), ...plan.closing.map(remove)] };
 }
 
@@ -1847,7 +1849,7 @@ async function applyActions(root, plan, act, pipelineBranch) {
       if (gitDirOf(path) !== gitDir) fail(`its private git directory is ${gitDirOf(path)}, not ${gitDir}`);
     });
   // What a member left in its worktree goes, but for the files Git ignores.
-  for (const { path, head } of plan.moves ?? [])
+  for (const { path, head } of plan.moves)
     await act(`move-worktree ${path}`, () => {
       gitText(path, ["checkout", "--quiet", "--force", "--detach", commitOfHead(root, head)]);
       gitText(path, ["clean", "--quiet", "-ffd"]);
@@ -1971,7 +1973,7 @@ async function cmdStart(args) {
   const bytes = configBytesOf(args);
   const config = parseConfig(bytes, (reason) => fail(`start: --config: ${reason}`));
   const record = recordOf(root, branch, folder, "start");
-  const plan = { removals: [], branches: [], creations: [], closing: [] };
+  const plan = noActions();
   // The branch starts where a remote holds it, else at the base branch.
   if (!commitOf(root, `refs/heads/${branch}`)) {
     const held = remoteRefsOf(root, branch);
@@ -2020,7 +2022,7 @@ function closingOf(args) {
   const { folder } = pipelineFolder(rel, "close");
   const pipelineBranch = args.branch ?? misused("close", "--branch <pipeline branch> is required");
   const main = mainOf(root, "close"), record = recordOf(root, pipelineBranch, folder, "close");
-  const plan = { removals: [], branches: [], creations: [], closing: [] }, gone = [];
+  const plan = noActions(), gone = [];
   if (record.folder === null) return { main, pipelineBranch, plan, record, gone };
   const tip = commitOf(root, `refs/heads/${pipelineBranch}`) ?? fail(`close: the pipeline branch ${pipelineBranch} does not exist`);
   const seat = worktreeOf(root, pipelineBranch);
