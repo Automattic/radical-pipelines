@@ -18,28 +18,65 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 
 const V4 = fileURLToPath(new URL("v4", import.meta.url)), SKILL = fileURLToPath(new URL("../../../skills/radical-pipelines", import.meta.url));
 
-// Each replacement in a file of v4: the file, the text, what replaces it, and the number of places it is in.
-const REPLACEMENTS = [];
-// What a script writes by the names each version gives it: the reviewer's role, and the configuration of the one member
-// of a council, under its id.
+// Each replacement in v4's `rp.mjs`: the text, what replaces it, and the number of places it is in.
+const REPLACEMENTS = [
+  // The review council is `reviewer`, on `<pipeline branch>-review`.
+  ["const match = role.match(/^(spec-producer|design-doc-producer|reviewer)-([a-z0-9][a-z0-9-]*)$/);",
+    'if (role === "reviewer") return { profile: role, lane: "default" };\n  const match = role.match(/^(spec-producer|design-doc-producer)-([a-z0-9][a-z0-9-]*)$/);', 1],
+  ["-reviewer-${laneId}-(implementer", "-reviewer-(implementer", 1],
+  ['`${pipelineBranch}-${phase ? phase.name : "review"}-${laneId}`', "phase ? `${pipelineBranch}-${phase.name}-${laneId}` : `${pipelineBranch}-review`", 1],
+  ["const roleOf = (profile, laneId) => `${profile}-${laneId}`;", 'const roleOf = (profile, laneId) => profile === "reviewer" ? profile : `${profile}-${laneId}`;', 1],
+  ["name: lane ? `${profile}-${lane}` : profile, profile, lane }", 'name: lane && profile !== "reviewer" ? `${profile}-${lane}` : profile, profile, lane }', 1],
+  ["`review lane ${parseRole(subject.opener).lane} approval`", '"review approval"', 1],
+  // `reviewer-default` still names its one member's models.
+  ["...rolesOf(config).map((role) => role.name)", '...rolesOf(config).map((role) => role.name), "reviewer-default"', 1],
+  ["config.models[role.name]?.[key]", 'config.models[role.profile === "reviewer" ? `reviewer-${role.lane}` : role.name]?.[key]', 1],
+  ["hook before-landing-lane ", "hook before-landing-review ", 1],
+  ["hook after-landing-lane ", "hook after-landing-review ", 1],
+  // No line names its one member.
+  ['...(role.lane ? [field("lane", role.lane)] : []), ', "", 1],
+  ["[entry.action, entry.target, entry.lane]", "[entry.action, entry.target]", 1],
+  ["frontier: entries };", "frontier: entries.map(({ lane, ...entry }) => entry) };", 1],
+  ["      lanes: lanesOpen(state, phase).map((lane) => ({ lane: lane.id, path: candidateOf(phase, lane.id), ...statusOf(state, candidateOf(phase, lane.id)) })),\n", "", 1],
+  ["report.reviews = reviewLanes", "[report.review] = reviewLanes", 1],
+  ["return { lane: lane.id, ...approval,", "return { ...approval,", 1],
+  ["for (const lane of phase.lanes) lines", "for (const lane of []) lines", 1],
+  ["for (const review of report.reviews ?? []) lines.push(`review ${review.lane} ${approval(review)}`);", "if (report.review) lines.push(`review ${approval(report.review)}`);", 1],
+  // `councils` and `{member}` take the place of `lanes` and `{lane}`.
+  ['"lanes", "consolidation-briefs", "models"', '"councils", "models"', 1],
+  ['"lanes" in data ? parseLanes(data.lanes, malformed)',
+    '"councils" in data ? parseLanes(Object.fromEntries(Object.entries(data.councils).map(([profile, members]) => [profile, Object.fromEntries(members.map(({ id, ...member }) => [id, member]))])), malformed)', 1],
+  ['"role", "profile", "lane", "worktree"', '"role", "profile", "member", "worktree"', 1],
+  ['lane: role.lane ?? "", worktree', 'member: role.lane ?? "", worktree', 1],
+  ["    ...facts, ...carried,\n", "    ...facts, ...carried, lane: facts.member,\n", 1],
+  ["whose files are its artifact or candidate and the threads naming it", "whose files are its artifact and the threads naming it", 1],
+];
+// What a script writes by the names each version gives it: the reviewer's role, the placeholder of a member's id, and the
+// configuration of the one member of a council, under its id.
+const V5 = { reviewer: "reviewer", member: "{member}", council: (profile, id, member) => ({ councils: { [profile]: [{ id, ...member }] } }) };
 const NAMES = {
-  v4: { reviewer: "reviewer-default", council: (profile, id, member) => ({ lanes: { [profile]: { [id]: member } } }) },
+  v4: { reviewer: "reviewer-default", member: "{lane}", council: (profile, id, member) => ({ lanes: { [profile]: { [id]: member } } }) },
+  replaced: V5, current: V5,
 };
-NAMES.replaced = NAMES.current = NAMES.v4;
-// A line of v4's record as the replacements name what it holds, or null for one they remove.
-const renamed = (line) => line;
+// v4's record with its names as the replacements leave them.
+const renamed = (text) => [
+  [/reviewer-default/g, "reviewer"], [/-review-default/g, "-review"], [/^(frontier review|review) default/gm, "$1"], [/review lane default approval/g, "review approval"],
+  [/^(hook (?:before|after)-landing)-lane /gm, "$1-review "], [/^wake reviewer lane default\n/gm, ""], [/`\{lane\}`/g, "`{member}`"], [/artifact or candidate and/g, "artifact and"],
+  [/^  "reviews": \[\n    \{\n      "lane": "default",\n([^]*?)\n    \}\n  \]/gm, (_, review) => `  "review": {\n${review.replace(/^  /gm, "")}\n  }`],
+  [/^      "lane": "default",\n/gm, ""], [/,\n      "lanes": \[\]/g, ""],
+].reduce((result, [pattern, replacement]) => result.replace(pattern, replacement), text);
 
 // --- a scripted pipeline --------------------------------------------------------
 
 const FOLDER = ".pipelines/demo", INTENT = "0-intent/intent.md", SPEC = "1-spec/spec.md", DESIGN = "2-design-doc/design-doc.md", NOTES = "3-implementation/notes.md";
 const UPSTREAM = { [SPEC]: [INTENT], [DESIGN]: [SPEC], [NOTES]: [SPEC, DESIGN] };
 const DONE = "---\nstatus: done\n---\n\n# Notes\n";
-const CONVENTIONS = {
+const conventions = ({ member }) => ({
   "commit-format": "Imperative ({role}).", "landing-commit-format": "{subject} (orchestrator)", variables: { agent: "{pipeline-slug}-{role}" },
   guardrails: { tests: { text: "Run `npm test` in {worktree}; {unknown}.", profiles: ["implementer", "reviewer"] }, docs: { text: "Follow\n\n- the glossary.", profiles: ["spec-producer", "reviewer"] } },
-  resources: { env: { text: "The site {agent}, on {branch} from {merge-base}.", profiles: ["spec-producer", "design-doc-producer", "implementer", "reviewer"] } },
+  resources: { env: { text: `The site {agent} of ${member}, on {branch} from {merge-base}.`, profiles: ["spec-producer", "design-doc-producer", "implementer", "reviewer"] } },
   models: { "spec-producer": { model: "large", "subagent-model": "small" }, implementer: { "subagent-model": "small" }, reviewer: { model: "large" }, "reviewer-default": { "subagent-model": "small" } },
-};
+});
 
 // One run of a scenario at `at`, through the skill copied to `<at>/skill`.
 class Run {
@@ -156,7 +193,7 @@ class Run {
 
 const SCENARIOS = {
   "a pipeline from start to close": (run) => {
-    run.start(CONVENTIONS);
+    run.start(conventions(run.names));
     run.put(INTENT, "---\nissue: 7\n---\n\n# Intent\n\n## Goal\n\nExport.\n");
     run.commit("intent");
     run.step((role, dir) => { run.put(SPEC, "# Spec\n", dir); run.put("1-spec/spec/probe.txt", "output\n", dir); }, { again: true });
@@ -169,7 +206,7 @@ const SCENARIOS = {
     run.close();
   },
   "a review with findings, an answer, later rounds, and an approval that goes stale": (run) => {
-    run.through(3, CONVENTIONS);
+    run.through(3, conventions(run.names));
     run.step((role, dir) => run.findings(role, dir, "--evidence", join(run.at, "config.json")));
     run.step((role, dir) => { run.code("src/app.js", "export const a = 3;\n", dir); run.commit("the fix", dir); run.answer(role, dir); });
     run.step((role, dir) => run.answer(role, dir, "--evidence", join(run.at, "config.json")), { again: true });
@@ -275,7 +312,7 @@ const SCENARIOS = {
     }
   },
   "malformed files and their repair": (run) => {
-    run.through(3, CONVENTIONS);
+    run.through(3, conventions(run.names));
     run.put(NOTES, "---\nstatus: done\nowner: me\n---\n");
     run.put(INTENT, "---\nissue: 7\npins: x\n---\n\n# Intent\n");
     run.commit("a malformed notes and a malformed intent");
@@ -334,7 +371,7 @@ const SCENARIOS = {
     run.close();
   },
   "a review council of the member default, with a brief": (run) => {
-    run.through(3, run.names.council("reviewer", "default", { brief: "Look for security holes on {branch}.\n\nEvery one, {role}." }));
+    run.through(3, run.names.council("reviewer", "default", { brief: `Look for security holes on {branch}.\n\nEvery one, {role}, as ${run.names.member}.` }));
     run.step((role, dir) => run.findings(role, dir));
     run.step((role, dir) => run.answer(role, dir));
     run.step((role, dir) => run.approve(role, dir));
@@ -351,33 +388,34 @@ function record(name) {
     return Object.fromEntries(Object.entries({ v4: [V4, []], replaced: [V4, REPLACEMENTS], current: [SKILL, []] }).map(([version, [source, replacements]]) => {
       rmSync(at, { recursive: true, force: true });
       for (const folder of ["scripts", "templates"]) cpSync(join(source, folder), join(at, "skill", folder), { recursive: true });
-      for (const [file, text, replacement, count] of replacements) {
-        const path = join(at, "skill", file), contents = readFileSync(path, "utf8");
-        assert.equal(contents.split(text).length - 1, count, `the places of ${JSON.stringify(text)} in ${file}`);
+      for (const [text, replacement, count] of replacements) {
+        const path = join(at, "skill/scripts/rp.mjs"), contents = readFileSync(path, "utf8");
+        assert.equal(contents.split(text).length - 1, count, `the places of ${JSON.stringify(text)}`);
         writeFileSync(path, contents.replaceAll(text, () => replacement));
       }
       const run = new Run(at, NAMES[version]);
       SCENARIOS[name](run);
-      return [version, run.log.join("\n").split("\n")];
+      return [version, run.log.join("\n")];
     }));
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 }
-// The first lines at which two records differ, with the lines around them, or null.
-function differenceOf(expected, actual) {
+// The first lines at which two records differ, with the command that came before them, or null.
+function differenceOf(...records) {
+  const [expected, actual] = records.map((record) => record.split("\n"));
   const at = Array.from({ length: Math.max(expected.length, actual.length) }).findIndex((_, i) => expected[i] !== actual[i]);
   const command = (lines) => lines.slice(0, at + 1).findLast((line) => line.startsWith("$ rp "));
   return at === -1 ? null : { command: command(actual), expected: expected.slice(at, at + 5), actual: actual.slice(at, at + 5) };
 }
 // A record without its hashes: what is left is names and text.
-const withoutHashes = (lines) => lines.map((line) => line.replace(/\b(?:[0-9a-f]{40}|[0-9a-f]{12}|[0-9a-f]{7})\b/g, "<hash>"));
+const withoutHashes = (record) => record.replace(/\b(?:[0-9a-f]{40}|[0-9a-f]{12}|[0-9a-f]{7})\b/g, "<hash>");
 
 if (isMainThread)
   describe("a pipeline whose councils have one member each runs as in v4", { concurrency: Math.max(1, availableParallelism() - 1) }, () => {
     for (const name of Object.keys(SCENARIOS))
       it(name, async () => {
         const { v4, replaced, current } = await new Promise((done, failed) => new Worker(new URL(import.meta.url), { workerData: name }).once("message", done).once("error", failed));
-        assert.ok(v4.filter((line) => line.startsWith("exit 0")).length > 10);
-        assert.deepEqual(differenceOf(withoutHashes(v4).map(renamed).filter((line) => line !== null), withoutHashes(replaced)), null, "a replacement changes more than names");
+        assert.ok(v4.match(/^exit 0$/gm).length > 10);
+        assert.deepEqual(differenceOf(renamed(withoutHashes(v4)), withoutHashes(replaced)), null, "a replacement changes more than names");
         assert.deepEqual(differenceOf(replaced, current), null);
       });
   });

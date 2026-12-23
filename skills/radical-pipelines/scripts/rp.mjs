@@ -309,43 +309,34 @@ const INTENT = "0-intent/intent.md";
 // The phases with an artifact, in order: its artifact's path, the name later inputs, threads, and the frontier give it,
 // the noun a commit names it by, its owner, and its upstream artifacts.
 export const PHASES = [
-  { n: 1, folder: "1-spec", path: "1-spec/spec.md", name: "spec", noun: "spec", owner: "spec-producer", upstream: [INTENT], lanes: true },
-  { n: 2, folder: "2-design-doc", path: "2-design-doc/design-doc.md", name: "design-doc", noun: "design doc", owner: "design-doc-producer", upstream: ["1-spec/spec.md"], lanes: true },
+  { n: 1, folder: "1-spec", path: "1-spec/spec.md", name: "spec", noun: "spec", owner: "spec-producer", upstream: [INTENT] },
+  { n: 2, folder: "2-design-doc", path: "2-design-doc/design-doc.md", name: "design-doc", noun: "design doc", owner: "design-doc-producer", upstream: ["1-spec/spec.md"] },
   { n: 3, folder: "3-implementation", path: "3-implementation/notes.md", name: "implementation", noun: "implementation notes", owner: "implementer", upstream: ["1-spec/spec.md", "2-design-doc/design-doc.md"] },
 ];
 const IMPLEMENTATION = PHASES[2];
 const REVIEW_PHASE = 4;
 // What a thread is about, by name, each with the profile of the role that owns it; `owner` is the person.
 const OWNERS = { intent: "owner", ...Object.fromEntries(PHASES.map((phase) => [phase.name, phase.owner])) };
-const LANE_PROFILES = ["spec-producer", "design-doc-producer", "reviewer"];
-const LANE_ID = /^[a-z0-9][a-z0-9-]*$/;
+// The profiles whose turns a council takes, and a member's id in it.
+const COUNCILS = ["spec-producer", "design-doc-producer", "reviewer"];
+const MEMBER_ID = /^[a-z0-9][a-z0-9-]*$/;
 const LATER_INPUT = /^0-intent\/(?:constraint|proposal|failure)-[1-9]\d*\.md$/;
 const THREAD = /^threads\/[^/]+\.md$/;
 
-// What a pipeline-relative path is: the pipeline configuration, the intent, a later input, an artifact, a lane candidate, a
-// thread, or nothing.
+// What a pipeline-relative path is: the pipeline configuration, the intent, a later input, an artifact, a thread, or
+// nothing.
 export function kindOf(rel) {
   if (rel === CONFIG) return { kind: "config" };
   if (rel === INTENT) return { kind: "intent" };
   if (LATER_INPUT.test(rel)) return { kind: "later" };
   if (THREAD.test(rel)) return { kind: "thread" };
-  for (const phase of PHASES) {
-    if (rel === phase.path) return { kind: "artifact", phase };
-    const prefix = `${phase.folder}/lanes/`, name = `/${basename(phase.path)}`;
-    if (phase.lanes && rel.startsWith(prefix) && rel.endsWith(name)) {
-      const lane = rel.slice(prefix.length, -name.length);
-      if (!lane.includes("/")) return { kind: "candidate", phase, lane };
-    }
-  }
-  return null;
+  const phase = PHASES.find((each) => rel === each.path);
+  return phase ? { kind: "artifact", phase } : null;
 }
 // The folders that can hold pipeline files.
-const holdsFiles = (rel) => rel === "" || rel === "threads" || rel === "0-intent" || PHASES.some((phase) =>
-  rel === phase.folder || (phase.lanes && (rel === `${phase.folder}/lanes` || new RegExp(`^${phase.folder}/lanes/[^/]+$`).test(rel))));
-// What a pin may name: the intent, a later input, an artifact, a lane candidate, or a thread.
-const pinnable = (rel) => ["intent", "later", "artifact", "candidate", "thread"].includes(kindOf(rel)?.kind);
-// What is certified beside an approval: an artifact or a lane candidate.
-const pins = (kind) => ["artifact", "candidate"].includes(kind?.kind);
+const holdsFiles = (rel) => rel === "" || rel === "threads" || rel === "0-intent" || PHASES.some((phase) => rel === phase.folder);
+// What a pin may name: the intent, a later input, an artifact, or a thread.
+const pinnable = (rel) => ["intent", "later", "artifact", "thread"].includes(kindOf(rel)?.kind);
 
 // The certification of a landed file: `certification/<its pipeline-relative path>.json`, written by `rp land` alone.
 const CERTIFICATION = "certification";
@@ -448,8 +439,8 @@ function objectAt(value, at, malformed, keys = null) {
   if (keys) for (const key of Object.keys(value)) if (!keys.includes(key)) malformed(`${where}unexpected key: ${key}`);
   return value;
 }
-// A file holding one JSON object, holding only `keys`: its data.
-function jsonObjectOf(bytes, malformed, keys) {
+// A file holding one JSON object, holding only `keys` when given: its data.
+function jsonObjectOf(bytes, malformed, keys = null) {
   let data;
   try { data = JSON.parse(bytes.toString("utf8")); } catch (error) { malformed(`not valid JSON: ${error.message}`); }
   return objectAt(data, "", malformed, keys);
@@ -468,59 +459,31 @@ function modelAt(value, at, malformed) {
 // The profiles a role is an instance of.
 export const PROFILES = ["spec-producer", "design-doc-producer", "implementer", "reviewer"];
 const MODELS = ["model", "subagent-model"];
-// The profile whose production lanes may come after others.
-const AFTER_PROFILE = "design-doc-producer";
-// A lane's `after`: a non-empty list of other lanes of its profile, `lanes` by lane id, each named once.
-function afterAt(value, at, profile, id, lanes, malformed) {
-  if (profile !== AFTER_PROFILE) malformed(`${at}: only a ${AFTER_PROFILE} lane comes after others`);
-  if (!Array.isArray(value) || !value.length) malformed(`${at}: must be a non-empty list of lane ids`);
-  for (const other of value)
-    if (typeof other !== "string" || other === id || !Object.hasOwn(lanes, other)) malformed(`${at}: ${JSON.stringify(other)} names no other lane of ${profile}`);
-  if (new Set(value).size !== value.length) malformed(`${at}: names a lane twice`);
-  return value;
+// config.json's `councils`: by `spec-producer`, `design-doc-producer`, or `reviewer`, the council's members in order, each
+// `{ id[, brief] }`.
+function parseCouncils(value, malformed) {
+  return Object.fromEntries(Object.entries(objectAt(value, "councils", malformed, COUNCILS)).map(([profile, members]) => {
+    const at = `councils.${profile}`, ids = new Set();
+    if (!Array.isArray(members) || !members.length) malformed(`${at}: must be a non-empty list of members`);
+    if (members.length > 1) malformed(`${at}: a council of several members is not built yet`);
+    return [profile, members.map((member, i) => {
+      const memberAt = `${at}[${i}]`;
+      objectAt(member, memberAt, malformed, ["id", "brief"]);
+      if (typeof member.id !== "string" || !MEMBER_ID.test(member.id)) malformed(`${memberAt}.id: must match ${MEMBER_ID.source}`);
+      if (ids.has(member.id)) malformed(`${memberAt}.id: names a member twice: ${member.id}`);
+      ids.add(member.id);
+      return { id: member.id, ...("brief" in member ? { brief: textAt(member.brief, `${memberAt}.brief`, malformed) } : {}) };
+    })];
+  }));
 }
-// Every lane a lane waits for: those it comes after, and those they wait for.
-function waitsFor(lanes, lane, found = new Set()) {
-  for (const id of lane.after ?? []) {
-    if (found.has(id)) continue;
-    found.add(id);
-    waitsFor(lanes, lanes.find((each) => each.profile === lane.profile && each.id === id), found);
-  }
-  return found;
-}
-// config.json's `lanes`: by `spec-producer`, `design-doc-producer`, or `reviewer`, the profile's lanes by lane id, each
-// holding its brief when it has one, and a `design-doc-producer` lane `after` when it comes after others. No lane waits
-// for itself. The lanes, each `{ profile, id[, brief][, after] }`.
-function parseLanes(value, malformed) {
-  const parsed = Object.entries(objectAt(value, "lanes", malformed, LANE_PROFILES)).flatMap(([profile, lanes]) => {
-    const at = `lanes.${profile}`;
-    if (!Object.keys(objectAt(lanes, at, malformed)).length) malformed(`${at}: must name a lane`);
-    return Object.entries(lanes).map(([id, lane]) => {
-      const laneAt = entryName(at, id);
-      if (!LANE_ID.test(id)) malformed(`${laneAt}: a lane id must match ${LANE_ID.source}`);
-      objectAt(lane, laneAt, malformed, ["brief", "after"]);
-      return { profile, id, ...("brief" in lane ? { brief: textAt(lane.brief, `${laneAt}.brief`, malformed) } : {}),
-        ...("after" in lane ? { after: afterAt(lane.after, `${laneAt}.after`, profile, id, lanes, malformed) } : {}) };
-    });
-  });
-  for (const lane of parsed)
-    if (waitsFor(parsed, lane).has(lane.id)) malformed(`${entryName(`lanes.${lane.profile}`, lane.id)}.after: the lane comes after itself`);
-  return parsed;
-}
-// config.json's `consolidation-briefs`: by `spec-producer` or `design-doc-producer`, the brief its consolidation carries.
-function parseConsolidationBriefs(value, malformed) {
-  const at = "consolidation-briefs";
-  return Object.fromEntries(Object.entries(objectAt(value, at, malformed, PHASES.filter((phase) => phase.lanes).map((phase) => phase.owner)))
-    .map(([profile, brief]) => [profile, textAt(brief, `${at}.${profile}`, malformed)]));
-}
-// config.json's `models`: by profile, or by the role name of a lane among the roles of the pipeline configuration
-// `config` (§ rolesOf), the model and subagent model it gives, each optional.
+// config.json's `models`: by profile, or by the name `<profile>-<member id>` of a member of the pipeline configuration
+// `config` (§ membersOf), the model and subagent model it gives, each optional.
 function parseModels(value, config, malformed) {
-  const keys = [...new Set([...PROFILES, ...rolesOf(config).map((role) => role.name)])];
+  const keys = [...PROFILES, ...COUNCILS.flatMap((profile) => membersOf(config, profile).filter(({ id }) => id).map(({ id }) => `${profile}-${id}`))];
   const models = {};
   for (const [key, entry] of Object.entries(objectAt(value, "models", malformed))) {
     const at = entryName("models", key);
-    if (!keys.includes(key)) malformed(`${at}: names no profile and no lane the run has: ${keys.join(", ")}`);
+    if (!keys.includes(key)) malformed(`${at}: names no profile and no member the run has: ${keys.join(", ")}`);
     objectAt(entry, at, malformed, MODELS);
     models[key] = Object.fromEntries(MODELS.filter((field) => field in entry).map((field) => [field, modelAt(entry[field], `${at}.${field}`, malformed)]));
   }
@@ -528,8 +491,8 @@ function parseModels(value, config, malformed) {
 }
 
 // The pipeline facts a placeholder may name, each valued for a role and its turn.
-export const FACTS = ["pipeline-slug", "role", "profile", "lane", "worktree", "branch", "merge-base"];
-// A placeholder: a name in single braces, in a guardrail's, a resource's, or the commit format's text, or a lane's brief.
+export const FACTS = ["pipeline-slug", "role", "profile", "member", "worktree", "branch", "merge-base"];
+// A placeholder: a name in single braces, in a guardrail's, a resource's, or the commit format's text, or a member's brief.
 const PLACEHOLDER = /(?<!\{)\{([a-z][a-z0-9-]*)\}(?!\})/g;
 const VARIABLE = /^[a-z][a-z0-9-]*$/;
 // The guardrails and the resources, and the label an assignment gives each one's text.
@@ -586,9 +549,12 @@ function conventionsOf(data, malformed) {
 }
 
 // config.json: the target phase, the base branch, and the worktree folder root, each required; every other convention
-// it records, the lanes, the consolidation briefs, the models, and the owner's directions to the orchestrator, each optional. Only the orchestrator reads the directions.
+// it records, the councils, the models, and the owner's directions to the orchestrator, each optional. Only the
+// orchestrator reads the directions.
 export function parseConfig(bytes, malformed) {
-  const data = jsonObjectOf(bytes, malformed, ["target-phase", "base-branch", ...CONVENTIONS, "lanes", "consolidation-briefs", "models", "orchestrator-directions"]);
+  const data = jsonObjectOf(bytes, malformed);
+  for (const key of ["lanes", "consolidation-briefs"]) if (key in data) malformed(`${key}: councils replace it: migrate the pipeline as entry 9 of reference/conventions/changelog.md says`);
+  objectAt(data, "", malformed, ["target-phase", "base-branch", ...CONVENTIONS, "councils", "models", "orchestrator-directions"]);
   for (const key of ["target-phase", "base-branch", "worktree-folder-root"]) if (!(key in data)) malformed(`${key}: missing`);
   const targetPhase = data["target-phase"];
   if (!Number.isInteger(targetPhase) || targetPhase < 1 || targetPhase > REVIEW_PHASE) malformed("target-phase: must be an integer from 1 to 4");
@@ -596,29 +562,19 @@ export function parseConfig(bytes, malformed) {
   if (typeof baseBranch !== "string" || !baseBranch.trim()) malformed("base-branch: must be a revision, a non-empty string");
   const directions = data["orchestrator-directions"];
   if ("orchestrator-directions" in data && !(Array.isArray(directions) && directions.every((direction) => typeof direction === "string"))) malformed("orchestrator-directions: must be a list of strings");
-  const config = { targetPhase, baseBranch, lanes: "lanes" in data ? parseLanes(data.lanes, malformed) : [],
-    consolidationBriefs: "consolidation-briefs" in data ? parseConsolidationBriefs(data["consolidation-briefs"], malformed) : {}, landingCommitFormat: null, commitFormat: null,
+  const config = { targetPhase, baseBranch, councils: "councils" in data ? parseCouncils(data.councils, malformed) : {}, landingCommitFormat: null, commitFormat: null,
     guardrails: {}, resources: {}, variables: {}, ...conventionsOf(data, malformed) };
   config.models = "models" in data ? parseModels(data.models, config, malformed) : {};
   return config;
 }
 
-// A role's models: for each of its model and subagent model, its role name's entry in `models`, else its profile's; null
-// where neither gives one.
-export function modelsOf(config, role) {
-  return Object.fromEntries(MODELS.map((key) => [key, config.models[role.name]?.[key] ?? config.models[role.profile]?.[key] ?? null]));
-}
-
-// The production lanes configured for a phase.
-const productionLanes = (config, phase) => phase.lanes ? config.lanes.filter((lane) => lane.profile === phase.owner) : [];
-// A production lane's candidate.
-const candidateOf = (phase, laneId) => `${phase.folder}/lanes/${laneId}/${basename(phase.path)}`;
-// The previous candidates of a production lane of `phase`: those of the lanes it comes after.
-const previousCandidates = (config, phase, laneId) => (productionLanes(config, phase).find((lane) => lane.id === laneId)?.after ?? []).map((id) => candidateOf(phase, id));
-// The review lanes: the configured ones, or one lane `default`.
-export function reviewLanes(config) {
-  const lanes = config.lanes.filter((lane) => lane.profile === "reviewer");
-  return lanes.length ? lanes : [{ profile: "reviewer", id: "default" }];
+// The members who take a profile's turns, in order: those its council names, or one without an id, which counts as
+// `default` for the review. Every profile has one, the implementer's without an id too.
+export const membersOf = (config, profile) => config.councils[profile] ?? [{ id: profile === "reviewer" ? "default" : null }];
+// The models of a profile's member `id`: for each of its model and subagent model, the entry of `<profile>-<id>` in
+// `models`, else its profile's; null where neither gives one.
+export function modelsOf(config, profile, id) {
+  return Object.fromEntries(MODELS.map((key) => [key, config.models[`${profile}-${id}`]?.[key] ?? config.models[profile]?.[key] ?? null]));
 }
 
 // A certification: a JSON object holding `inputs`, a list of `<path>@<identity>`, one per pinned file, and on an
@@ -655,16 +611,15 @@ const STATUSES = ["open", "approved", "resolved", "withdrawn", "escalated", "ans
 const OWNER_STATUSES = ["escalated", "answered"];
 const MESSAGE = /^## (\S+) — ([0-9a-f]{7,64})$/;
 
-// A thread role, `<profile>[-<lane>]`: its profile and lane, or null when the grammar does not hold.
-export function parseRole(role) {
-  if (["owner", "implementer", "spec-producer", "design-doc-producer"].includes(role)) return { profile: role, lane: null };
-  const match = role.match(/^(spec-producer|design-doc-producer|reviewer)-([a-z0-9][a-z0-9-]*)$/);
-  return match ? { profile: match[1], lane: match[2] } : null;
+// A role's name: a profile, or `<council's role>-<id>` for a seat of its council: its profile and the seat's id, null for a
+// profile; or null when the grammar does not hold.
+export function parseRole(name) {
+  if (name === "owner" || PROFILES.includes(name)) return { profile: name, seat: null };
+  const match = name.match(/^(spec-producer|design-doc-producer|reviewer)-([a-z0-9][a-z0-9-]*)$/);
+  return match ? { profile: match[1], seat: match[2] } : null;
 }
 
-// A production lane's role: a lane of `spec-producer` or `design-doc-producer`.
-const isProductionLane = (role) => { const parsed = parseRole(role); return parsed.lane !== null && parsed.profile !== "reviewer"; };
-// A review thread: one a review lane opens to the implementer.
+// A review thread: one the review council opens to the implementer.
 export const isReview = (thread) => parseRole(thread.opener).profile === "reviewer" && thread.recipient === IMPLEMENTATION.owner;
 // The status that closes a thread whose findings are resolved: `approved` for a review thread, `resolved` for any other.
 const closingStatus = (thread) => isReview(thread) ? "approved" : "resolved";
@@ -675,18 +630,14 @@ const isApproval = (thread) => isReview(thread) && thread.status === "approved";
 const threadFolderOf = (thread) => thread.slice(0, -".md".length);
 // The thread whose folder holds the pipeline-relative path `rel`, or null.
 const threadHolding = (rel) => { const match = rel.match(/^(threads\/[^/]+)\//); return match ? `${match[1]}.md` : null; };
-// A review lane's thread, by its pipeline-relative path: `threads/<n>-reviewer-<lane>-implementer-implementation.md`, a
-// review thread, or `threads/<n>-reviewer-<lane>-owner-intent.md`. Its number and whether it is a review thread, or null.
-function laneThreadOf(rel, laneId) {
-  const match = rel.match(new RegExp(`^threads/([1-9]\\d*)-reviewer-${laneId}-(implementer-implementation|owner-intent)\\.md$`));
+// A thread of the review council, by its pipeline-relative path: `threads/<n>-reviewer-implementer-implementation.md`, a
+// review thread, or `threads/<n>-reviewer-owner-intent.md`. Its number and whether it is a review thread, or null.
+function reviewerThreadOf(rel) {
+  const match = rel.match(/^threads\/([1-9]\d*)-reviewer-(implementer-implementation|owner-intent)\.md$/);
   return match && { number: Number(match[1]), review: match[2] === "implementer-implementation" };
 }
-// A review lane's review thread: the highest-numbered of its review threads among `paths`; undefined when it has none.
-const reviewThreadOf = (paths, laneId) => paths.filter((rel) => laneThreadOf(rel, laneId)?.review)
-  .sort((a, b) => laneThreadOf(b, laneId).number - laneThreadOf(a, laneId).number)[0];
-// A lane's branch: `<pipeline branch>-<artifact>-<lane>` for a production lane of `phase`, `<pipeline branch>-review-<lane>`
-// for a review lane.
-const laneBranchOf = (pipelineBranch, phase, laneId) => `${pipelineBranch}-${phase ? phase.name : "review"}-${laneId}`;
+// The council's review thread: the highest-numbered of its review threads among `paths`; undefined when it has none.
+const reviewThreadOf = (paths) => paths.filter((rel) => reviewerThreadOf(rel)?.review).sort((a, b) => reviewerThreadOf(b).number - reviewerThreadOf(a).number)[0];
 
 // The frontmatter keys of a thread: each required, and `cites` on a thread to owner only.
 const THREAD_KEYS = ["status", "opener", "recipient", "about"];
@@ -705,14 +656,17 @@ export function parseThread(name, contents) {
   } else if (values.has("cites")) invalid("cites is only on a thread to owner");
   if (!STATUSES.includes(thread.status)) invalid(`status must be one of ${STATUSES.join(" | ")}`);
   if (!Object.hasOwn(OWNERS, thread.about)) invalid(`about must be one of ${Object.keys(OWNERS).join(", ")}`);
-  for (const key of ["opener", "recipient"]) if (!parseRole(thread[key])) invalid(`${key} must be a role <profile>[-<lane>]: ${thread[key]}`);
-  if (parseRole(thread.recipient).profile !== OWNERS[thread.about]) invalid(`a thread about ${thread.about} is to ${OWNERS[thread.about]}[-<lane>]`);
+  for (const key of ["opener", "recipient"]) if (!parseRole(thread[key])) invalid(`${key} must be a role: ${thread[key]}`);
+  if (parseRole(thread.recipient).profile !== OWNERS[thread.about]) invalid(`a thread about ${thread.about} is to ${OWNERS[thread.about]}`);
   if (thread.opener === "owner") invalid("owner opens no thread");
   if (thread.opener === thread.recipient) invalid("opener and recipient must differ");
   if ((thread.recipient === "owner") !== OWNER_STATUSES.includes(thread.status))
     invalid(`${OWNER_STATUSES.join(" and ")} are the statuses of a thread to owner, and only of it`);
-  if ([thread.opener, thread.recipient].some(isProductionLane)) invalid("production lanes open no threads");
-  if (parseRole(thread.opener).profile === "reviewer" && !["implementation", "intent"].includes(thread.about)) invalid("a review lane opens threads about implementation and intent alone");
+  // The review council is `reviewer`: a thread `reviewer-<id>` opened is read once it is closed, as history.
+  const seats = [thread.opener, thread.recipient].filter((name) => parseRole(name).seat !== null);
+  if (seats.some((name) => parseRole(name).profile !== "reviewer")) invalid(`a council's seat opens no thread, and gets none: ${seats.join(", ")}`);
+  if (seats.length && thread.status === "open") invalid(`${seats[0]} is no role; close the thread withdrawn`);
+  if (parseRole(thread.opener).profile === "reviewer" && !["implementation", "intent"].includes(thread.about)) invalid("a reviewer opens threads about implementation and intent alone");
   if (["approved", "resolved"].includes(thread.status) && thread.status !== closingStatus(thread))
     invalid(`${isReview(thread) ? "a review thread" : "a thread other than a review thread"} closes ${closingStatus(thread)}, not ${thread.status}`);
   if (name !== `${number}-${thread.opener}-${thread.recipient}-${thread.about}.md`) invalid(`thread file name must be ${number}-${thread.opener}-${thread.recipient}-${thread.about}.md`);
@@ -735,35 +689,27 @@ export function parseThread(name, contents) {
 // The intent's origins: the issue it addresses, the branch it starts from, the pipeline it re-attempts.
 const ORIGIN_KEYS = ["issue", "starts-from", "re-attempts"];
 // The frontmatter keys a pipeline file other than the pipeline configuration and a thread (§ THREAD_KEYS) carries: none on
-// the spec, the design doc, and candidates.
+// the spec and the design doc.
 function frontmatterKeys(kind) {
   if (kind.kind === "intent") return ORIGIN_KEYS;
   if (kind.kind === "later") return ["target", "origin"];
   return kind.phase === IMPLEMENTATION ? ["status"] : [];
 }
 
-// A pipeline file other than the pipeline configuration, or Invalid. The file grammar, every check that reads the file
-// alone, parses it; given the pipeline configuration `config`, so do the two checks that read it: an `open` thread awaiting a review
-// lane it does not declare, and a candidate of a production lane it does not declare.
-function parseFile(path, kind, bytes, config = null) {
-  if (kind.kind === "thread") {
-    const thread = { path, kind: "thread", ...parseThread(path.slice("threads/".length), bytes), approvedCommit: null };
-    const awaited = config && awaitedRole(thread) && parseRole(awaitedRole(thread));
-    if (awaited?.lane && !reviewLanes(config).some((lane) => lane.id === awaited.lane)) invalid("lane not configured; close the thread withdrawn");
-    return thread;
-  }
+// A pipeline file other than the pipeline configuration, or Invalid: the file grammar, every check of a file, reads the
+// file alone.
+function parseFile(path, kind, bytes) {
+  if (kind.kind === "thread") return { path, kind: "thread", ...parseThread(path.slice("threads/".length), bytes), approvedCommit: null };
   const { values, present } = frontmatterOf(bytes);
   const keys = frontmatterKeys(kind);
   if (present && !keys.length) invalid("carries no frontmatter");
   onlyKeys(values.keys(), keys);
   if (kind.kind === "later" && !values.has("target")) invalid("frontmatter has no target");
-  if (config && kind.kind === "candidate" && !productionLanes(config, kind.phase).some((lane) => lane.id === kind.lane))
-    invalid(`production lane is not configured: ${kind.phase.owner} ${kind.lane}`);
   return { ...kind, path, values, targets: kind.kind === "later" ? parseTargets(values.get("target")) : [] };
 }
 
-// A pipeline's files, parsed under `config`, or by the file grammar alone when it is null, with each file's identity. A
-// malformed file is collected as invalid, never computed from. With `certified`, each artifact, candidate, and approval
+// A pipeline's files, parsed, with each file's identity, and its pipeline configuration `config`, or null. A malformed file
+// is collected as invalid, never computed from. With `certified`, each artifact and approval
 // carries its certification: its pins as `inputs` and an approval's approved commit, none (and no pins) when it has none; a
 // certification that cannot be read or is malformed stops the command. `where` names the pipeline folder in messages.
 function parseFiles(pipeline, where, config, certified) {
@@ -772,7 +718,7 @@ function parseFiles(pipeline, where, config, certified) {
     const kind = kindOf(path);
     if (kind.kind === "config") continue;
     try {
-      const file = parseFile(path, kind, bytes, config);
+      const file = parseFile(path, kind, bytes);
       if (file.kind === "thread") state.threads.push({ ...file, identity: pipeline.identities.get(path) });
       else state.docs.set(path, { ...file, identity: pipeline.identities.get(path) });
     } catch (error) {
@@ -781,7 +727,7 @@ function parseFiles(pipeline, where, config, certified) {
     }
   }
   if (certified)
-    for (const subject of [...[...state.docs.values()].filter(pins), ...state.threads.filter(isApproval)]) {
+    for (const subject of [...[...state.docs.values()].filter((doc) => doc.kind === "artifact"), ...state.threads.filter(isApproval)]) {
       const bytes = pipeline.certification(subject.path);
       Object.assign(subject, bytes ? parseCertification(bytes, `${where}/${certificationPath(subject.path)}`, subject.kind === "thread") : { inputs: new Map(), approvedCommit: null });
     }
@@ -799,23 +745,17 @@ export function readState(pipeline, where) {
 // --- state ------------------------------------------------------------------------
 
 // The required inputs of what is certified. An artifact: its phase's upstream artifacts, every later input that
-// targets it, and every `answered` thread its owner opened. A candidate: its phase's upstream artifacts and its lane's
-// previous candidates, what its lane reads; the later inputs targeting its artifact are the artifact's. An approval: the
-// intent and every later input.
+// targets it, and every `answered` thread its owner opened. An approval: the intent and every later input.
 export function requiredInputs(state, subject) {
-  const consumes = (doc) => subject.kind === "thread" || (subject.kind === "artifact" && doc.targets.includes(subject.phase.name));
-  const later = [...state.docs.values()].filter((doc) => doc.kind === "later" && consumes(doc));
-  const answers = subject.kind === "artifact" ? state.threads.filter((thread) => thread.status === "answered" && thread.opener === subject.phase.owner) : [];
-  return [...upstreamOf(state.config, subject), ...later.map((doc) => doc.path), ...answers.map((thread) => thread.path)];
+  const artifact = subject.kind === "artifact";
+  const later = [...state.docs.values()].filter((doc) => doc.kind === "later" && (!artifact || doc.targets.includes(subject.phase.name)));
+  const answers = artifact ? state.threads.filter((thread) => thread.status === "answered" && thread.opener === subject.phase.owner) : [];
+  return [...upstreamOf(subject), ...later.map((doc) => doc.path), ...answers.map((thread) => thread.path)];
 }
 // The identity of a required input in `state`, or undefined when the file is absent.
 const identityIn = (state, path) => (state.docs.get(path) ?? state.threads.find((thread) => thread.path === path))?.identity;
-// What a subject pins before later inputs, under `config`: the intent for an approval; its phase's upstream artifacts
-// for an artifact; those and its lane's previous candidates for a candidate.
-function upstreamOf(config, subject) {
-  if (subject.kind === "thread") return [INTENT];
-  return [...subject.phase.upstream, ...(subject.kind === "candidate" ? previousCandidates(config, subject.phase, subject.lane) : [])];
-}
+// What a subject pins before later inputs: the intent for an approval; its phase's upstream artifacts for an artifact.
+const upstreamOf = (subject) => subject.kind === "thread" ? [INTENT] : subject.phase.upstream;
 
 // The required inputs of a subject that its certification leaves unpinned, or pins at an identity that differs from the
 // current one.
@@ -842,19 +782,15 @@ export function awaitedRole(thread) {
   return thread.messages.at(-1).author === thread.recipient ? thread.opener : thread.recipient;
 }
 const awaiting = (state, role) => state.threads.filter((thread) => awaitedRole(thread) === role).map((thread) => thread.path);
-// The review lanes that threads await.
-const awaitedReviewLanes = (state) => [...new Set(state.threads.map(awaitedRole).filter(Boolean).map(parseRole)
-  .filter((role) => role.profile === "reviewer").map((role) => role.lane))].sort();
-const roleOf = (profile, laneId) => `${profile}-${laneId}`;
 
-// A review lane's review thread in `state`, or undefined when it has none.
-const laneReviewOf = (state, laneId) => { const path = reviewThreadOf(state.threads.map((thread) => thread.path), laneId); return state.threads.find((thread) => thread.path === path); };
+// The review council's review thread in `state`, or undefined when it has none.
+const reviewOf = (state) => { const path = reviewThreadOf(state.threads.map((thread) => thread.path)); return state.threads.find((thread) => thread.path === path); };
 
-// A review lane's approval: its review thread, approved when it is an approval and fresh. An approval is
+// The review council's approval: its review thread, approved when it is an approval and fresh. An approval is
 // stale on a changed required input, or when the tip's code is not the approved commit's plus clean merges of the merge-base.
 // One without certification has no code judged; one whose approved commit the clone lacks is no approval.
-function approvalOf(state, lane) {
-  const latest = laneReviewOf(state, lane.id);
+function approvalOf(state) {
+  const latest = reviewOf(state);
   if (!latest || !isApproval(latest)) return { approved: false };
   const codeChanged = latest.approvedCommit !== null && state.codeChanged(latest.approvedCommit);
   if (codeChanged === null) return { approved: false };
@@ -916,53 +852,33 @@ export function codeChanged(root, approved, mergeBase, tip, pipelinesRoot) {
   return conflicts.length > 0 || codeDiffers(root, tree, tip, pipelinesRoot);
 }
 
-// A phase's configured candidates matter while its artifact is missing.
-const lanesOpen = (state, phase) => statusOf(state, phase.path).state === "missing" ? productionLanes(state.config, phase) : [];
-
-// The actions for a phase whose roles have work, or null. Threads awaiting a role are work in any phase; a missing or stale
-// artifact only through the target. A lane's work is its candidate missing or stale while the artifact is missing, to
-// produce or respond once each of its previous candidates is fresh; the artifact's owner's is consolidate, produce, or
-// respond.
-function phaseActions(state, phase) {
-  const inTarget = phase.n <= state.config.targetPhase;
-  const status = statusOf(state, phase.path);
-  const lanes = inTarget ? lanesOpen(state, phase) : [];
-  const fresh = (path) => statusOf(state, path).state === "fresh";
-  const unfinished = lanes.filter((lane) => !fresh(candidateOf(phase, lane.id)));
-  const actions = unfinished.filter((lane) => previousCandidates(state.config, phase, lane.id).every(fresh)).map((lane) => {
-    const candidate = statusOf(state, candidateOf(phase, lane.id));
-    return { action: candidate.state === "missing" ? "produce" : "respond", target: phase.name, lane: lane.id, ...(candidate.stale ? { changed: candidate.stale } : {}) };
-  });
-  const threads = awaiting(state, phase.owner);
-  if (inTarget && status.state === "missing") {
-    if (!lanes.length) actions.push({ action: "produce", target: phase.name, threads });
-    else if (!unfinished.length) actions.push({ action: "consolidate", target: phase.name, threads });
-  } else if ((inTarget && status.state === "stale") || threads.length)
-    actions.push({ action: "respond", target: phase.name, threads, ...(inTarget && status.stale ? { changed: status.stale } : {}),
-      ...(inTarget && status["base-conflicts"] ? { "base-conflicts": status["base-conflicts"] } : {}) });
-  return actions.length ? actions : null;
+// The action for a phase whose owner has work, or null. Threads awaiting the owner are work in any phase; a missing or stale
+// artifact only through the target.
+function phaseAction(state, phase) {
+  const inTarget = phase.n <= state.config.targetPhase, status = statusOf(state, phase.path), threads = awaiting(state, phase.owner);
+  if (inTarget && status.state === "missing") return { action: "produce", target: phase.name, threads };
+  if (!(inTarget && status.state === "stale") && !threads.length) return null;
+  return { action: "respond", target: phase.name, threads, ...(inTarget && status.stale ? { changed: status.stale } : {}),
+    ...(inTarget && status["base-conflicts"] ? { "base-conflicts": status["base-conflicts"] } : {}) };
 }
 
-// The review lanes with work: through the target, each configured lane not approved, one whose approval is stale only
-// once no review thread is open; in any phase, each lane a thread awaits.
-function reviewActions(state) {
-  const open = state.threads.some((thread) => isReview(thread) && thread.status === "open");
-  const lanes = [...(state.config.targetPhase === REVIEW_PHASE ? reviewLanes(state.config) : []).map((lane) => ({ lane, ...approvalOf(state, lane) }))
-    .filter((entry) => !entry.approved && !(open && (entry.stale || entry.codeChanged))).map((entry) => [entry.lane.id, entry.stale, entry.codeChanged]), ...awaitedReviewLanes(state).map((id) => [id])];
-  const ids = lanes.filter(([id], at) => lanes.findIndex(([other]) => other === id) === at);
-  const actions = ids.map(([id, stale, changed]) => ({ action: "review", lane: id, threads: awaiting(state, roleOf("reviewer", id)), ...(stale ? { changed: stale } : {}), ...(changed ? { "code-changed": true } : {}) }));
-  return actions.length ? actions : null;
+// The review's action when it has work, or null: at target phase 4, no fresh approval; in any phase, a thread that awaits
+// the reviewer.
+function reviewAction(state) {
+  const review = state.config.targetPhase === REVIEW_PHASE ? approvalOf(state) : { approved: true }, threads = awaiting(state, "reviewer");
+  if (review.approved && !threads.length) return null;
+  return { action: "review", threads, ...(review.stale ? { changed: review.stale } : {}), ...(review.codeChanged ? { "code-changed": true } : {}) };
 }
 
 // The phases from 1 through the target that are complete, ascending: each with every phase below it complete and its
-// work done. Phases 1 to 3: the artifact fresh (`notes.md` done) and no thread awaiting its owner. Phase 4: every review
-// lane approved and no thread awaiting a reviewer. None on a frontier naming a malformed file.
+// work done. Phases 1 to 3: the artifact fresh (`notes.md` done) and no thread awaiting its owner. Phase 4: the review
+// approved and no thread awaiting the reviewer. None on a frontier naming a malformed file.
 export function completePhases(state, entries) {
   if (entries[0].action === "malformed") return [];
   const done = (n) => {
     const phase = PHASES.find((each) => each.n === n);
     if (phase) return statusOf(state, phase.path).state === "fresh" && !awaiting(state, phase.owner).length;
-    return reviewLanes(state.config).every((lane) => approvalOf(state, lane).approved) && !awaitedReviewLanes(state).length;
+    return approvalOf(state).approved && !awaiting(state, "reviewer").length;
   };
   const complete = [];
   for (let n = 1; n <= state.config.targetPhase && done(n); n++) complete.push(n);
@@ -975,16 +891,16 @@ export function frontier(state) {
   const escalations = state.threads.filter((thread) => thread.status === "escalated");
   if (escalations.length) return escalations.map((thread) => ({ action: "escalate", target: thread.path }));
   for (const phase of PHASES) {
-    const actions = phaseActions(state, phase);
-    if (actions) return actions;
+    const action = phaseAction(state, phase);
+    if (action) return [action];
   }
-  return reviewActions(state) ?? [{ action: "complete" }];
+  return [reviewAction(state) ?? { action: "complete" }];
 }
 
 // --- check ------------------------------------------------------------------------
 
-// A frontier entry as `rp check` prints it after `frontier `: `<action>[ <target>][ <lane>][: <reason>]`.
-const frontierText = (entry) => `${[entry.action, entry.target, entry.lane].filter(Boolean).join(" ")}${entry.reason ? `: ${entry.reason}` : ""}`;
+// A frontier entry as `rp check` prints it after `frontier `: `<action>[ <target>][: <reason>]`.
+const frontierText = (entry) => `${[entry.action, entry.target].filter(Boolean).join(" ")}${entry.reason ? `: ${entry.reason}` : ""}`;
 
 // A pipeline as `check` reads it, from the working tree or the commit `ref`: its files, its state, the tip, the merge-base
 // at target phase 4, and the frontier.
@@ -1016,15 +932,12 @@ async function cmdCheck(args) {
       artifact: phase.name,
       path: phase.path,
       ...statusOf(state, phase.path),
-      lanes: lanesOpen(state, phase).map((lane) => ({ lane: lane.id, path: candidateOf(phase, lane.id), ...statusOf(state, candidateOf(phase, lane.id)) })),
     }));
     report.complete = completePhases(state, entries);
     if (target === REVIEW_PHASE) {
       report["net-change"] = `${mergeBase}..${tip}`;
-      report.reviews = reviewLanes(state.config).map((lane) => {
-        const { codeChanged: changed, ...approval } = approvalOf(state, lane);
-        return { lane: lane.id, ...approval, ...(changed ? { "code-changed": true } : {}) };
-      });
+      const { codeChanged: changed, ...approval } = approvalOf(state);
+      report.review = { ...approval, ...(changed ? { "code-changed": true } : {}) };
     }
     report.threads = state.threads.map((thread) => ({ path: thread.path, status: thread.status, opener: thread.opener, recipient: thread.recipient,
       about: thread.about, awaits: awaitedRole(thread), "approved-commit": thread.approvedCommit }));
@@ -1032,26 +945,23 @@ async function cmdCheck(args) {
   if (args.json) return process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   const lines = report.frontier.map((entry) => `frontier ${frontierText(entry)}`);
   const status = (entry) => entry.state === "stale" ? ["stale", ...entry.stale, ...(entry["base-conflicts"] ? ["base"] : [])].join(" ") : entry.state;
-  for (const phase of report.phases ?? []) {
-    for (const lane of phase.lanes) lines.push(`candidate ${phase.artifact} ${lane.lane} ${status(lane)}`);
-    lines.push(`artifact ${phase.artifact} ${status(phase)}`);
-  }
+  for (const phase of report.phases ?? []) lines.push(`artifact ${phase.artifact} ${status(phase)}`);
   if (report["net-change"]) lines.push(`net-change ${report["net-change"]}`);
   const approval = (review) => review.approved ? "approved" : review.stale || review["code-changed"] ? ["stale", ...(review.stale ?? []), ...(review["code-changed"] ? ["code"] : [])].join(" ") : "unapproved";
-  for (const review of report.reviews ?? []) lines.push(`review ${review.lane} ${approval(review)}`);
+  if (report.review) lines.push(`review ${approval(report.review)}`);
   for (const thread of report.threads ?? []) lines.push(`thread ${thread.path} ${thread.status}${thread.awaits ? ` awaits ${thread.awaits}` : ""}`);
   process.stdout.write(`${lines.join("\n")}\n`);
 }
 
 // --- certification ----------------------------------------------------------------
 
-// The certification of `subject`, a landed artifact, candidate, or approval parsed under `config`: its required inputs
+// The certification of `subject`, a landed artifact or approval parsed under `config`: its required inputs
 // at their identities in the tree of the turn's commit `at`, and on an approval its approved commit. Only
 // what it reads at `at` is validated: the intent, every later input (its `target` says whether it applies), the threads
 // an artifact's owner opened to the person (their `status` says whether they apply), and what the subject pins before
 // later inputs. One of those malformed, or a required input missing, stops it; a malformed thread yields null.
 async function certificationOf(root, folder, config, subject, at, approvedCommit = null) {
-  const upstream = upstreamOf(config, subject);
+  const upstream = upstreamOf(subject);
   const answers = subject.kind === "artifact" ? new RegExp(`^threads/\\d+-${subject.phase.owner}-${OWNERS.intent}-intent\\.md$`) : null;
   const reads = (path) => path === INTENT || kindOf(path).kind === "later" || upstream.includes(path) || Boolean(answers?.test(path));
   const state = parseFiles(await readCommit(root, at, folder, reads), `${at}:${folder}`, config, false);
@@ -1108,10 +1018,10 @@ async function cmdPipelines(args) {
   if (!pipelinesRoot) fail(`pipelines: the pipelines folder root is a folder inside the repository, not its root: ${given}`);
   if (existsSync(join(root, pipelinesRoot)) && !statSync(join(root, pipelinesRoot)).isDirectory()) fail(`pipelines: not a folder: ${given}`);
   const baseCommit = requireCommit(root, args.base ?? misused("pipelines", "--base <artifact base branch> is required"), "--base");
-  // Every branch tip but a lane branch's.
-  const lanes = laneBranchesOf(root);
+  // Every branch tip but a recorded branch's.
+  const recorded = recordedBranchesOf(root);
   const refs = gitText(root, ["for-each-ref", "--format=%(objectname) %(objecttype) %(symref) %(refname)", "refs/heads", "refs/remotes"])
-    .split("\n").filter(Boolean).map((line) => line.split(" ")).filter(([, type, symref, refname]) => type === "commit" && !symref && !(refname.startsWith("refs/heads/") && lanes.has(refname.slice("refs/heads/".length))))
+    .split("\n").filter(Boolean).map((line) => line.split(" ")).filter(([, type, symref, refname]) => type === "commit" && !symref && !(refname.startsWith("refs/heads/") && recorded.has(refname.slice("refs/heads/".length))))
     .map(([commit, , , refname]) => ({ commit, name: refname.replace(/^refs\/(?:heads|remotes)\//, "") }));
   // The pipelines folder root's tree at a list of commits, through one batch; a commit without it has none.
   const rootTrees = async (commits) => {
@@ -1142,9 +1052,9 @@ async function cmdPipelines(args) {
   if (result.length) process.stdout.write(`${result.map((pipeline) => `${pipeline.state} ${pipeline.ref} ${pipeline.folder}`).join("\n")}\n`);
 }
 
-// --- review lanes -------------------------------------------------------------------
+// --- the review head ----------------------------------------------------------------
 
-// The messages of a review lane's review base and review head; a lane branch's review head is recognized by them.
+// The messages of a review base and of a review head, which the review branch's are recognized by.
 const REVIEW_BASE = "rp review base", REVIEW_HEAD = "rp review head";
 const subjectOf = (root, commit) => gitText(root, ["log", "-1", "--format=%s", commit]);
 const treeOf = (root, commit) => gitText(root, ["rev-parse", "--verify", "--quiet", `${commit}^{tree}`]);
@@ -1168,15 +1078,15 @@ function treeWithRoot(root, index, commit, pipelinesRoot, rootEntries) {
   return gitWithIndex(root, index, ["write-tree"]);
 }
 
-// The review lane's review base and review head built from the pipeline tip: their trees, and `mergeBase`, the commit
-// the review base sits on. The review base holds the merge-base's tree and the review head the tip's, each with the
-// pipelines folder root replaced by the lane's root: the tip's root without its pipeline folders, plus the lane's view,
-// the pipeline's `0-intent/` and the lane's own threads with their folders. `git diff` between them is the net change, the root's tooling
-// stays, and the lane sees no pipeline but its own view. Built from commits alone; only tree objects are written.
-async function reviewBuildOf(root, folder, pipelinesRoot, tip, mergeBase, laneId) {
+// The review base and the review head built from the pipeline tip: their trees, and `mergeBase`, the commit the review base
+// sits on. The review base holds the merge-base's tree and the review head the tip's, each with the pipelines folder root
+// replaced by the review's root: the tip's root without its pipeline folders, plus the review's view, the pipeline's
+// `0-intent/` and the review council's threads with their folders. `git diff` between them is the net change, the root's
+// tooling stays, and the review sees no pipeline but its own view. Built from commits alone; only tree objects are written.
+async function reviewBuildOf(root, folder, pipelinesRoot, tip, mergeBase) {
   const view = lsTree(root, tip, `${folder}/`, true).filter((entry) => {
     const rel = entry.path.slice(folder.length + 1);
-    return entry.type === "blob" && (rel.startsWith("0-intent/") || laneThreadOf(rel, laneId) || laneThreadOf(threadHolding(rel) ?? "", laneId));
+    return entry.type === "blob" && (rel.startsWith("0-intent/") || reviewerThreadOf(rel) || reviewerThreadOf(threadHolding(rel) ?? ""));
   });
   const rootEntries = lsTree(root, tip, `${pipelinesRoot}/`, false).map((entry) => ({ ...entry, name: entry.path.slice(pipelinesRoot.length + 1) }));
   const pipelines = new Set((await pipelineFoldersIn(root, rootEntries)).map((entry) => `${entry.path}/`));
@@ -1187,32 +1097,29 @@ async function reviewBuildOf(root, folder, pipelinesRoot, tip, mergeBase, laneId
     return { mergeBase, reviewBase: treeWithRoot(root, index, mergeBase, pipelinesRoot, kept), reviewHead: treeWithRoot(root, index, tip, pipelinesRoot, kept) };
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }
-// Whether `laneTip` is the review head `build` describes: on a review base, each holding its tree, on its merge-base.
-function isBuilt(root, laneTip, build) {
-  const reviewBase = commitOf(root, `${laneTip}^`);
-  return subjectOf(root, laneTip) === REVIEW_HEAD && Boolean(reviewBase) && subjectOf(root, reviewBase) === REVIEW_BASE
-    && treeOf(root, laneTip) === build.reviewHead && treeOf(root, reviewBase) === build.reviewBase && commitOf(root, `${reviewBase}^`) === build.mergeBase;
+// Whether `branchTip` is the review head `build` describes: on a review base, each holding its tree, on its merge-base.
+function isBuilt(root, branchTip, build) {
+  const reviewBase = commitOf(root, `${branchTip}^`);
+  return subjectOf(root, branchTip) === REVIEW_HEAD && Boolean(reviewBase) && subjectOf(root, reviewBase) === REVIEW_BASE
+    && treeOf(root, branchTip) === build.reviewHead && treeOf(root, reviewBase) === build.reviewBase && commitOf(root, `${reviewBase}^`) === build.mergeBase;
 }
 // The review head `build` describes, committed: its review base on the merge-base, and the review head on it.
 function commitBuild(root, build) {
   const reviewBase = gitText(root, ["commit-tree", build.reviewBase, "-p", build.mergeBase, "-m", REVIEW_BASE]);
   return gitText(root, ["commit-tree", build.reviewHead, "-p", reviewBase, "-m", REVIEW_HEAD]);
 }
-// The review head a review lane's branch holds at `laneTip` or below it, on its first-parent line, or null when it holds
-// none.
-function reviewHeadOf(root, laneTip) {
-  const head = gitText(root, ["rev-list", "--first-parent", "-n", "1", `--grep=^${REVIEW_HEAD}$`, laneTip]);
+// The review head the review branch holds at `branchTip` or below it, on its first-parent line, or null when it holds none.
+function reviewHeadOf(root, branchTip) {
+  const head = gitText(root, ["rev-list", "--first-parent", "-n", "1", `--grep=^${REVIEW_HEAD}$`, branchTip]);
   const reviewBase = head && commitOf(root, `${head}^`);
   return reviewBase && subjectOf(root, reviewBase) === REVIEW_BASE ? head : null;
 }
-// A lane's unlanded commits: those of its branch at `laneTip` that landing has not brought onto the tip `tip`. A
-// production lane lands by merge: each commit of its branch the tip does not reach. A review lane lands by cherry-pick:
-// each commit `git cherry <tip> <lane tip>` marks `+`, other than a review base or a review head, and each merge commit
-// the tip does not reach, which `git cherry` leaves out.
-function unlandedOf(root, tip, laneTip, role) {
+// The unlanded commits of a branch at `branchTip`: those that landing has not brought onto the tip `tip`. The review lands
+// by cherry-pick: each commit `git cherry <tip> <branch tip>` marks `+`, other than a review base or a review head, and
+// each merge commit the tip does not reach, which `git cherry` leaves out.
+function unlandedOf(root, tip, branchTip) {
   const list = (args) => gitText(root, args).split("\n").filter(Boolean);
-  if (role.profile !== "reviewer") return list(["rev-list", laneTip, `^${tip}`]);
-  return [...list(["rev-list", "--merges", laneTip, `^${tip}`]), ...list(["cherry", tip, laneTip]).filter((line) => line.startsWith("+ ")).map((line) => line.slice(2))
+  return [...list(["rev-list", "--merges", branchTip, `^${tip}`]), ...list(["cherry", tip, branchTip]).filter((line) => line.startsWith("+ ")).map((line) => line.slice(2))
     .filter((commit) => ![REVIEW_BASE, REVIEW_HEAD].includes(subjectOf(root, commit)))];
 }
 
@@ -1298,34 +1205,31 @@ function partiesOf(path) {
     if (parseRole(middle.slice(0, at)) && parseRole(middle.slice(at + 1))) [middle.slice(0, at), middle.slice(at + 1)].forEach((party) => parties.add(party));
   return parties;
 }
-// A role's artifact: its phase and the path it writes, the phase's artifact or its lane's candidate; null for a reviewer.
+// A role's artifact: its phase and its path; null for the reviewer.
 function artifactOf(role) {
   const phase = PHASES.find((each) => each.owner === role.profile);
-  return phase ? { phase, path: role.lane ? candidateOf(phase, role.lane) : phase.path } : null;
+  return phase ? { phase, path: phase.path } : null;
 }
-// The pipeline files a role writes: its artifact or candidate, and every thread whose file name names it.
+// The pipeline files a role writes: its artifact, and every thread whose file name names it.
 const writes = (role, path) => path === artifactOf(role)?.path || (kindOf(path)?.kind === "thread" && partiesOf(path).has(role.name));
 // The paths that lead to `rel`: the path itself and each folder that holds it.
 const toward = (rel) => (path) => rel === path || rel.startsWith(`${path}/`);
 // The paths that lead to the files a role writes: each such file and each folder that holds one.
 const towardWrites = (role) => (path) => writes(role, path) || [artifactOf(role)?.path ?? "", "threads/"].some((rel) => rel.startsWith(`${path}/`));
 
-// A role: its name, `<profile>[-<lane>]`, its profile, its lane or null, and its phase, its artifact's or review's.
-function roleFor(profile, lane = null) {
-  const role = { name: lane ? `${profile}-${lane}` : profile, profile, lane };
-  return { ...role, phase: artifactOf(role)?.phase.n ?? REVIEW_PHASE };
-}
-// The roles of a run: each artifact's owner, each production lane, and each review lane.
-const rolesOf = (config) => [...PHASES.map((phase) => roleFor(phase.owner)),
-  ...config.lanes.filter((lane) => lane.profile !== "reviewer").map((lane) => roleFor(lane.profile, lane.id)), ...reviewLanes(config).map((lane) => roleFor("reviewer", lane.id))];
-// A role's branch: the pipeline branch for a role without a lane, its lane's branch otherwise.
-const branchOfRole = (pipelineBranch, role) => role.lane ? laneBranchOf(pipelineBranch, artifactOf(role)?.phase, role.lane) : pipelineBranch;
-// The role a frontier entry other than `malformed` wakes: a review lane's reviewer, or the owner of the artifact it names,
-// in the lane it names.
+// A role: its name and its profile, which are one, and its phase, its artifact's or review's.
+const roleFor = (profile) => ({ name: profile, profile, phase: artifactOf({ profile })?.phase.n ?? REVIEW_PHASE });
+// The roles of a run, and the one of a name, or undefined.
+const ROLES = PROFILES.map(roleFor);
+const roleNamed = (name) => ROLES.find((role) => role.name === name);
+// Whether a role sits on a branch of its own, the review branch, and not on the pipeline branch.
+const reviews = (role) => role.profile === "reviewer";
+const branchOfRole = (pipelineBranch, role) => reviews(role) ? `${pipelineBranch}-review` : pipelineBranch;
+// The role a frontier entry other than `malformed` wakes: the reviewer, or the owner of the artifact it names.
 function rolesWoken(entry) {
-  if (entry.action === "review") return [roleFor("reviewer", entry.lane)];
+  if (entry.action === "review") return [roleFor("reviewer")];
   const phase = PHASES.find((each) => each.name === entry.target);
-  return phase && ["consolidate", "produce", "respond"].includes(entry.action) ? [roleFor(phase.owner, entry.lane ?? null)] : [];
+  return phase && ["produce", "respond"].includes(entry.action) ? [roleFor(phase.owner)] : [];
 }
 
 // The turn the frontier gives a role: a producer's or the implementer's mode, the threads awaiting it, the changed
@@ -1337,25 +1241,20 @@ function turnOf(state, entries, role) {
     const malformed = entries.filter((entry) => writes(role, entry.target));
     return malformed.length ? { ...turn("Respond"), malformed } : null;
   }
-  const artifact = artifactOf(role);
-  for (const entry of entries) {
-    if (!artifact) { if (entry.action === "review" && entry.lane === role.lane) return turn(null, entry); continue; }
-    if (entry.target !== artifact.phase.name || (entry.lane ?? null) !== role.lane) continue;
-    if (entry.action === "produce") return turn(artifact.phase === IMPLEMENTATION && !role.lane ? "Implement" : "Produce", entry);
-    if (entry.action === "respond") return turn("Respond", entry);
-    if (entry.action === "consolidate") return turn("Consolidate", entry);
-  }
-  return null;
+  const entry = entries.find((each) => rolesWoken(each).some((woken) => woken.name === role.name));
+  if (!entry) return null;
+  if (reviews(role)) return turn(null, entry);
+  return turn(entry.action === "respond" ? "Respond" : role.phase === IMPLEMENTATION.n ? "Implement" : "Produce", entry);
 }
 
-// A review lane's later turn on its review thread, `open` or an approval: the thread, the commit whose code the lane
-// last reviewed, an approval's approved commit or else the one the reviewer's last message names, and whether the
-// thread's certification pins the inputs it read. Null on a first turn: the lane has no review thread, withdrew it, or
-// the clone lacks the commit its approval last reviewed.
-function laterTurnOf(root, state, role) {
-  const latest = laneReviewOf(state, role.lane);
+// The review council's later turn on its review thread, `open` or an approval: the thread, the commit whose code it last
+// reviewed, an approval's approved commit or else the one the reviewer's last message names, and whether the thread's
+// certification pins the inputs it read. Null on a first turn: the council has no review thread, withdrew it, or the
+// clone lacks the commit its approval last reviewed.
+function laterTurnOf(root, state) {
+  const latest = reviewOf(state);
   if (!latest || latest.status === "withdrawn") return null;
-  const last = latest.approvedCommit ?? latest.messages.findLast((message) => message.author === role.name).commit;
+  const last = latest.approvedCommit ?? latest.messages.findLast((message) => message.author === latest.opener).commit;
   return isApproval(latest) && !commitOf(root, last) ? null : { thread: latest.path, last, certified: Boolean(latest.approvedCommit) };
 }
 
@@ -1370,36 +1269,33 @@ function changedSince(root, folder, tip, input, pinned) {
 }
 
 // The files of a woken role's assignment (templates/README.md), each as [path, contents]: the assignment, at
-// `rp/<profile>.md` in the role's private git directory, and on a review lane's later turn the diff it reads beside it.
+// `rp/<profile>.md` in the role's private git directory, and on the review's later turn the diff it reads beside it.
 // `tip` is the turn commit, and `reviewHead` a reviewer's review head. Everything is read and checked before anything is
 // returned.
 function assignmentOf(ctx, wake, tip, reviewHead) {
   const { root, folder, pipelinesRoot, state } = ctx, { config } = state;
-  const { role, turn, worktree, branch, gitDir } = wake;
+  const { role, member, turn, worktree, branch, gitDir } = wake;
   const at = (path) => join(worktree, folder, path);
 
   // The carried texts, expanded for the role. Its merge-base is that of its turn commit with the base branch.
-  const facts = { "pipeline-slug": basename(folder), role: role.name, profile: role.profile, lane: role.lane ?? "", worktree, branch, "merge-base": mergeBaseOf(root, config.baseBranch, tip) };
+  const facts = { "pipeline-slug": basename(folder), role: role.name, profile: role.profile, member: member.id ?? "", worktree, branch, "merge-base": mergeBaseOf(root, config.baseBranch, tip) };
   const variables = Object.fromEntries(Object.entries(config.variables).map(([name, template]) => [name, template.replace(PLACEHOLDER, (_, fact) => facts[fact])]));
   const keeps = {};
   const expand = (key) => (text) => expandText(text, { ...facts, ...variables }, keeps[key] ??= new Set());
-  const laneEntry = role.lane ? config.lanes.find((lane) => lane.profile === role.profile && lane.id === role.lane) : null;
-  // A lane's brief; on a consolidation, its profile's consolidation brief.
-  const brief = turn.mode === "Consolidate" ? config.consolidationBriefs[role.profile] : laneEntry?.brief;
   const carried = {
     guardrails: carriedOf(config, "guardrails", role.profile, expand("guardrails")),
     resources: carriedOf(config, "resources", role.profile, expand("resources")),
     "commit-format": config.commitFormat === null ? "An imperative subject line." : expand("commit-format")(config.commitFormat),
-    brief: brief ? expand("brief")(brief) : "",
+    brief: member.brief ? expand("brief")(member.brief) : "",
   };
   // A reviewer's repair assignment carries the commit format alone; every other assignment, every carried text.
   const artifact = artifactOf(role);
   const repair = !artifact && turn.malformed.length > 0;
   const carries = repair ? ["commit-format"] : Object.keys(carried);
-  const models = modelsOf(config, role);
+  const models = modelsOf(config, role.profile, member.id);
   const laterInputs = [...state.docs.values()].filter((doc) => doc.kind === "later" && (!artifact || doc.targets.includes(artifact.phase.name))).map((doc) => at(doc.path));
   const values = {
-    ...facts, ...carried,
+    ...facts, ...carried, council: false,
     facts: carries.some((key) => keeps[key]?.size) ? FACTS.map((name) => `- \`{${name}}\`: ${facts[name]}`.trimEnd()) : [],
     "turn-commit": tip,
     rp: RP,
@@ -1407,7 +1303,7 @@ function assignmentOf(ctx, wake, tip, reviewHead) {
     "subagent-model": models["subagent-model"] ?? "",
     "pipeline-folder": at(""), "pipeline-folder-arg": shellWord(at("")), intent: at(INTENT), spec: at(PHASES[0].path), "design-doc": at(PHASES[1].path),
     "later-inputs": laterInputs,
-    "owner-answers": artifact && !role.lane ? requiredInputs(state, { kind: "artifact", phase: artifact.phase }).filter((path) => kindOf(path).kind === "thread").map(at) : [],
+    "owner-answers": artifact ? requiredInputs(state, { kind: "artifact", phase: artifact.phase }).filter((path) => kindOf(path).kind === "thread").map(at) : [],
     "malformed-files": turn.malformed.map(frontierText),
   };
   const files = [];
@@ -1417,34 +1313,32 @@ function assignmentOf(ctx, wake, tip, reviewHead) {
     const pins = state.docs.get(artifact.path)?.inputs ?? new Map();
     Object.assign(values, {
       mode: turn.mode,
-      ...Object.fromEntries(["produce", "respond", "consolidate", "implement"].map((mode) => [mode, turn.mode.toLowerCase() === mode])),
+      ...Object.fromEntries(["produce", "respond", "implement"].map((mode) => [mode, turn.mode.toLowerCase() === mode])),
       "supporting-folder": `${at(artifact.path.replace(/\.md$/, ""))}/`,
       "changed-inputs": turn.changed.map((input) => `${at(input)} — changed since ${changedSince(root, folder, tip, input, pins.get(input))}`),
-      "lane-candidates": productionLanes(config, artifact.phase).map((lane) => `${lane.id} — ${join(root, folder, candidateOf(artifact.phase, lane.id))}${lane.after ? `, written after ${lane.after.join(", ")}` : ""}`),
-      "previous-candidates": role.lane ? previousCandidates(config, artifact.phase, role.lane).map(at) : [],
       threads: turn.threads.map(at),
-      "base-conflicts": artifact.phase === IMPLEMENTATION && !role.lane ? state.baseConflicts() : [],
+      "base-conflicts": artifact.phase === IMPLEMENTATION ? state.baseConflicts() : [],
       "write-to": at(artifact.path),
     });
   } else {
-    // A review lane's review head sits on its review base; its turn commit is the review head, or above it on a repair in
+    // The review head sits on its review base; the turn commit is the review head, or above it on a repair in
     // place.
     values["review-base"] = requireCommit(root, `${reviewHead}^`, `the review base of ${reviewHead}`);
-    const later = repair ? null : laterTurnOf(root, state, role);
+    const later = repair ? null : laterTurnOf(root, state);
     templateName = repair ? "reviewer-repair" : later ? "reviewer-later" : "reviewer-first";
     if (later) {
       const diff = join(gitDir, "rp", "reviewer.diff");
       const from = requireCommit(root, later.last, `the commit ${role.name} last reviewed`);
-      // What the lane has not reviewed: the turn commit against the commit it last reviewed merged with the merge-base, as
+      // What the council has not reviewed: the turn commit against the commit it last reviewed merged with the merge-base, as
       // an approval's freshness is judged (§ codeChanged), so a conflict's markers give way to its resolution. The paths
       // that conflict are code that changed, whatever the diff shows of them.
       const { tree, conflicts } = mergedWithBase(root, from, facts["merge-base"], pipelinesRoot);
       const changes = gitBytes(root, ["diff", "--no-ext-diff", tree, tip, "--", ".", `:(top,exclude,literal)${pipelinesRoot}`]);
       files.push([diff, changes]);
-      // The inputs that changed since the lane read them: those its approval's certification pins otherwise, or else
+      // The inputs that changed since the council read them: those its approval's certification pins otherwise, or else
       // those that differ from the commit its reviewer's last message names.
       const changed = later.certified ? turn.changed : [...changedFiles(root, folder, from, tip)].filter((path) => path === INTENT || state.docs.get(path)?.kind === "later").sort();
-      Object.assign(values, { thread: at(later.thread), "thread-arg": shellWord(at(later.thread)), diff, "code-changed": changes.length > 0 || conflicts.length > 0, conflicts, "changed-inputs": changed.map(at) });
+      Object.assign(values, { thread: at(later.thread), "thread-arg": shellWord(at(later.thread)), diff, "code-changed": changes.length > 0 || conflicts.length > 0, conflicts, "changed-inputs": changed.map(at), "whole-change": false, "new-member": false });
     }
   }
   const templatePath = join(TEMPLATES, `${templateName}.md`);
@@ -1481,7 +1375,7 @@ function readRecord(root, pipelineBranch) {
   const hash = (value) => typeof value === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
   for (const [name, turn] of Object.entries(objectAt(data.turns, "turns", malformed))) {
     const at = entryName("turns", name), role = parseRole(name);
-    if (!role || role.profile === "owner") malformed(`${at}: names no role <profile>[-<lane>]`);
+    if (!role || role.profile === "owner") malformed(`${at}: names no role`);
     objectAt(turn, at, malformed, ["worktree", "branch", "commit", "review-head"]);
     for (const key of ["worktree", "branch"]) if (typeof turn[key] !== "string" || !turn[key]) malformed(`${at}.${key}: must be a non-empty string`);
     if (!hash(turn.commit)) malformed(`${at}.commit: must be a full commit hash`);
@@ -1502,19 +1396,19 @@ function writeRecord(root, pipelineBranch, record) {
   writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
 }
 
-// A role's turn on the pipeline: the turn the record holds of it on the branch the pipeline branch gives the role, with
-// that branch's tip, null when the branch is gone, and `holds`, whether it holds the turn commit: only then is the turn,
-// and a lane's branch, the pipeline's. Null when the record holds no such turn.
-function recordedTurnOf(root, record, pipelineBranch, role) {
-  const turn = record.turns[role.name], branch = branchOfRole(pipelineBranch, role);
-  if (!turn || turn.branch !== branch) return null;
-  const tip = commitOf(root, `refs/heads/${branch}`);
-  return { turn, branch, tip, holds: Boolean(tip && commitOf(root, turn.commit) && isAncestor(root, turn.commit, tip)) };
+// The turn the record holds under a role's name, with the tip of its branch, null when the branch is gone, and `holds`,
+// whether it holds the turn commit: only then is the turn, and a branch other than the pipeline branch, the pipeline's.
+// Null when the record holds no such turn.
+function recordedTurnOf(root, record, name) {
+  const turn = record.turns[name];
+  if (!turn) return null;
+  const tip = commitOf(root, `refs/heads/${turn.branch}`);
+  return { turn, tip, holds: Boolean(tip && commitOf(root, turn.commit) && isAncestor(root, turn.commit, tip)) };
 }
 
-// The lane branches of the repository's pipelines: each branch a turn record holds a lane's turn on, as `recordedTurnOf`
-// takes it.
-function laneBranchesOf(root) {
+// The branches the repository's pipelines have beside their pipeline branches: each one a turn record holds a turn on, as
+// `recordedTurnOf` takes it.
+function recordedBranchesOf(root) {
   const folder = recordsFolderOf(root), branches = new Set();
   let names;
   try { names = readdirSync(folder, { recursive: true }); }
@@ -1522,10 +1416,7 @@ function laneBranchesOf(root) {
   // A record is read as `readRecord` reads it, whatever its file type; a folder holds the records of branches under it.
   for (const name of names.map(posix).filter((each) => each.endsWith(".json") && !lstatSync(join(folder, each)).isDirectory())) {
     const pipelineBranch = name.slice(0, -".json".length), record = readRecord(root, pipelineBranch);
-    for (const turn of Object.keys(record.turns)) {
-      const { profile, lane } = parseRole(turn), recorded = lane && recordedTurnOf(root, record, pipelineBranch, roleFor(profile, lane));
-      if (recorded?.holds) branches.add(recorded.branch);
-    }
+    for (const [role, { branch }] of Object.entries(record.turns)) if (branch !== pipelineBranch && recordedTurnOf(root, record, role).holds) branches.add(branch);
   }
   return branches;
 }
@@ -1537,8 +1428,7 @@ function laneBranchesOf(root) {
 const landingMessage = (config, subject) => config.landingCommitFormat === null ? subject
   : config.landingCommitFormat.replace(PLACEHOLDER, (placeholder, name) => name === "subject" ? subject : placeholder);
 // What a commit names a certified file by.
-const nounOf = (subject) => subject.kind === "thread" ? `review lane ${parseRole(subject.opener).lane} approval`
-  : subject.kind === "candidate" ? `${subject.phase.noun} lane ${subject.lane} candidate` : subject.phase.noun;
+const nounOf = (subject) => subject.kind === "thread" ? "review approval" : subject.phase.noun;
 
 // The pipeline files that differ between two commits, by pipeline-relative path.
 const changedFiles = (root, folder, from, to) => new Set(gitBytes(root, ["diff", "--name-only", "--no-renames", "-z", from, to, "--", `:(top,literal)${folder}/`])
@@ -1573,30 +1463,22 @@ function commitFiles(root, parent, files, message) {
 
 // What landing a role's turn brings onto the pipeline tip, built from commits alone: `landed`, the commit the pipeline
 // branch would reach, and `changed`, the pipeline files the turn's unlanded commits change; or `refused`, why it cannot
-// land: the paths that conflict, or a merge commit a review lane holds, which a pick cannot bring.
-// A production lane's branch is merged when it holds unlanded commits. A review lane's unlanded commits after its
-// review head `since` are picked one by one, and none of the commits that built the review head. A role in the pipeline worktree
-// brings nothing: its commits after its turn commit `since` are on the tip already.
-function bringOf(ctx, role, branchTip, since) {
-  const { root, folder, tip, state, pipelineBranch } = ctx;
-  if (!role.lane) return { landed: tip, changed: changedFiles(root, folder, since, tip) };
-  const branch = branchOfRole(pipelineBranch, role), conflicting = (conflicts) => ({ refused: `landing ${branch} conflicts on ${conflicts.join(", ")}` });
-  const unlanded = new Set(unlandedOf(root, tip, branchTip, role));
+// land: the paths that conflict, or a merge commit, which a pick cannot bring. The unlanded commits of the review branch
+// after its review head `since` are picked one by one, and none of the commits that built the review head. A role in the
+// pipeline worktree brings nothing: its commits after its turn commit `since` are on the tip already.
+function bringOf(ctx, role, branch, branchTip, since) {
+  const { root, folder, tip } = ctx;
+  if (!reviews(role)) return { landed: tip, changed: changedFiles(root, folder, since, tip) };
+  const unlanded = new Set(unlandedOf(root, tip, branchTip));
   if (!unlanded.size) return { landed: tip, changed: new Set() };
-  if (role.profile === "reviewer") {
-    let landed = tip;
-    for (const commit of gitText(root, ["rev-list", "--reverse", `${since}..${branchTip}`]).split("\n").filter((each) => unlanded.has(each))) {
-      if (gitText(root, ["rev-list", "--parents", "-n", "1", commit]).split(" ").length > 2) return { refused: `${branch} holds the merge commit ${commit}, which landing cannot pick: take it out of the branch` };
-      const picked = pick(root, landed, commit);
-      if (picked.conflicts) return conflicting(picked.conflicts);
-      landed = picked.commit;
-    }
-    return { landed, changed: changedFiles(root, folder, since, branchTip) };
+  let landed = tip;
+  for (const commit of gitText(root, ["rev-list", "--reverse", `${since}..${branchTip}`]).split("\n").filter((each) => unlanded.has(each))) {
+    if (gitText(root, ["rev-list", "--parents", "-n", "1", commit]).split(" ").length > 2) return { refused: `${branch} holds the merge commit ${commit}, which landing cannot pick: take it out of the branch` };
+    const picked = pick(root, landed, commit);
+    if (picked.conflicts) return { refused: `landing ${branch} conflicts on ${picked.conflicts.join(", ")}` };
+    landed = picked.commit;
   }
-  const { tree, conflicts } = mergeTree(root, tip, branchTip);
-  if (conflicts.length) return conflicting(conflicts);
-  const message = landingMessage(state.config, `Merge ${artifactOf(role).phase.noun} lane ${role.lane}`);
-  return { landed: gitText(root, ["commit-tree", tree, "-p", tip, "-p", branchTip, "-m", message]), changed: changedFiles(root, folder, gitText(root, ["merge-base", tip, branchTip]), branchTip) };
+  return { landed, changed: changedFiles(root, folder, since, branchTip) };
 }
 // The pipeline as the pipeline branch would hold it after `bring`, and the malformed files it brings there, as frontier
 // entries.
@@ -1631,7 +1513,7 @@ function worktreeOf(root, branch) {
 // The path of the worktree `rp` creates for `branch`: `<worktree folder root>/<branch>`, a relative root against the
 // main checkout's.
 const worktreePathOf = (main, config, branch) => join(resolve(main, config.worktreeFolderRoot), branch);
-// What a worktree or a branch is for when it is the pipeline's, where a lane's names its role.
+// What a worktree or a branch is for when it is the pipeline's, where the review's names its role.
 const PIPELINE_SEAT = { name: "pipeline" };
 // A worktree's private git directory, which holds its assignment folder, `rp/`.
 const gitDirOf = (worktree) => realpathSync(gitText(worktree, ["rev-parse", "--path-format=absolute", "--git-dir"]));
@@ -1645,70 +1527,53 @@ function newGitDirOf(root, path, reserved) {
   return gitDir;
 }
 
-// The step's plan (README.md § `next`): a lane's turn that ended without landing, to land first; or the worktrees,
-// branches, assignments, and woken roles the frontier dispatches, a lane under repair's beside them.
+// The step's plan (README.md § `next`): a review that ended its turn without landing, to land first; or the worktrees,
+// branches, assignments, and woken roles the frontier dispatches, a review under repair's beside them.
 async function planOf(ctx) {
   const { root, folder, pipelinesRoot, tip, state, frontier: entries, pipelineBranch, record, main } = ctx, { config } = state;
   const plan = { land: [], fix: [], removals: [], branches: [], creations: [], closing: [], wakes: [], started: [] };
-  const roles = rolesOf(config);
 
-  // A lane holding unlanded commits is never moved back, rebuilt, or removed: its turn lands, or its author repairs
-  // what its landing would reject.
-  const repairs = new Map();
-  for (const role of roles.filter((each) => each.lane)) {
-    const branch = branchOfRole(pipelineBranch, role), laneTip = commitOf(root, `refs/heads/${branch}`);
-    if (!laneTip || !unlandedOf(root, tip, laneTip, role).length) continue;
-    if (!recordedTurnOf(root, record, pipelineBranch, role)?.holds) fail(`next: ${branch} holds commits the pipeline branch lacks, and no turn of ${role.name} on it is recorded: bring them onto the pipeline branch, or delete the branch`);
-    const since = role.profile === "reviewer" ? reviewHeadOf(root, laneTip) ?? fail(`next: ${branch} holds commits the pipeline branch lacks, and no review head`) : null;
-    const bring = bringOf(ctx, role, laneTip, since);
-    const rejected = bring.refused ? [] : (await landingOf(ctx, bring)).rejected;
-    if (rejected.length) repairs.set(role.name, { role, rejected });
-    else plan.land.push(role);
+  // The review branch holding unlanded commits is never moved back or rebuilt: its turn lands, or its author repairs what
+  // its landing would reject.
+  const reviewer = roleFor("reviewer"), reviewBranch = branchOfRole(pipelineBranch, reviewer), reviewTip = commitOf(root, `refs/heads/${reviewBranch}`);
+  let rejected = [];
+  if (reviewTip && unlandedOf(root, tip, reviewTip).length) {
+    const recorded = recordedTurnOf(root, record, reviewer.name);
+    if (recorded?.turn.branch !== reviewBranch || !recorded.holds) fail(`next: ${reviewBranch} holds commits the pipeline branch lacks, and no turn of ${reviewer.name} on it is recorded: bring them onto the pipeline branch, or delete the branch`);
+    const bring = bringOf(ctx, reviewer, reviewBranch, reviewTip, reviewHeadOf(root, reviewTip) ?? fail(`next: ${reviewBranch} holds commits the pipeline branch lacks, and no review head`));
+    if (!bring.refused) ({ rejected } = await landingOf(ctx, bring));
+    if (!rejected.length) return { ...plan, land: [reviewer] };
   }
-  if (plan.land.length) return plan;
 
-  // A role's seat: the pipeline worktree for a role without a lane; a lane's worktree on its branch, which holds the
-  // pipeline tip for a production lane and the review head built from it for a review lane, unless the lane is repaired
-  // in place.
+  // A role's seat: the pipeline worktree; or for the review its worktree on the review branch, which holds the review head
+  // built from the pipeline tip unless the review is repaired in place.
   const reserved = new Set();
   const seat = async (role, inPlace) => {
-    if (!role.lane) return { worktree: root, branch: pipelineBranch, gitDir: gitDirOf(root) };
-    const branch = branchOfRole(pipelineBranch, role), laneTip = commitOf(root, `refs/heads/${branch}`), worktree = worktreeOf(root, branch);
-    if (!inPlace && role.profile === "reviewer") {
-      const build = await reviewBuildOf(root, folder, pipelinesRoot, tip, ctx.mergeBase ?? mergeBaseOf(root, config.baseBranch, tip), role.lane);
-      if (!laneTip) plan.branches.push({ branch, action: "create", build });
-      else if (!isBuilt(root, laneTip, build)) plan.branches.push({ branch, action: "move", build, worktree, from: laneTip });
-    } else if (!inPlace) {
-      if (!laneTip) plan.branches.push({ branch, action: "create", target: tip });
-      else if (laneTip !== tip) plan.branches.push({ branch, action: "move", target: tip, worktree, from: laneTip });
+    if (!reviews(role)) return { worktree: root, branch: pipelineBranch, gitDir: gitDirOf(root) };
+    const branch = reviewBranch, worktree = worktreeOf(root, branch);
+    if (!inPlace) {
+      const build = await reviewBuildOf(root, folder, pipelinesRoot, tip, ctx.mergeBase ?? mergeBaseOf(root, config.baseBranch, tip));
+      if (!reviewTip) plan.branches.push({ branch, action: "create", build });
+      else if (!isBuilt(root, reviewTip, build)) plan.branches.push({ branch, action: "move", build, worktree, from: reviewTip });
     }
     if (worktree) return { worktree, branch, gitDir: gitDirOf(worktree) };
     const path = worktreePathOf(main, config, branch), gitDir = newGitDirOf(root, path, reserved);
     plan.creations.push({ role, branch, path, gitDir });
     return { worktree: path, branch, gitDir };
   };
-  const wake = async (role, turn, rejected = null) => {
-    const place = await seat(role, Boolean(rejected));
+  const wake = async (role, turn, inPlace = false) => {
+    const place = await seat(role, inPlace), [member] = membersOf(config, role.profile);
     const repair = !artifactOf(role) && turn.malformed.length > 0;
-    plan.wakes.push({ role, turn, rejected, ...place, assignment: join(place.gitDir, "rp", `${role.profile}.md`), model: modelsOf(config, role).model,
-      resources: repair ? [] : Object.entries(config.resources).filter(([, entry]) => entry.profiles.includes(role.profile)).map(([name]) => name), newInstance: turn.mode === "Consolidate" });
+    plan.wakes.push({ role, member, turn, inPlace, ...place, assignment: join(place.gitDir, "rp", `${role.profile}.md`), model: modelsOf(config, role.profile, member.id).model,
+      resources: repair ? [] : Object.entries(config.resources).filter(([, entry]) => entry.profiles.includes(role.profile)).map(([name]) => name) });
   };
 
-  if (entries[0].action !== "escalate")
-    for (const { role, rejected } of repairs.values()) await wake(role, { mode: "Respond", threads: [], changed: [], malformed: rejected }, rejected);
-  for (const role of (entries[0].action === "malformed" ? roles : entries.flatMap(rolesWoken)).filter((each) => !repairs.has(each.name))) {
+  if (rejected.length && entries[0].action !== "escalate") await wake(reviewer, { mode: "Respond", threads: [], changed: [], malformed: rejected }, true);
+  for (const role of ROLES.filter((each) => !(rejected.length && reviews(each)))) {
     const turn = turnOf(state, entries, role);
-    if (!turn) continue;
-    // A consolidation removes the worktrees and branches of the phase's production lanes first.
-    if (turn.mode === "Consolidate")
-      for (const lane of productionLanes(config, artifactOf(role).phase).map((each) => roleFor(role.profile, each.id)).filter((each) => !repairs.has(each.name))) {
-        const branch = branchOfRole(pipelineBranch, lane), worktree = worktreeOf(root, branch), exists = Boolean(commitOf(root, `refs/heads/${branch}`));
-        if (worktree) plan.removals.push({ role: lane, path: worktree });
-        if (exists) plan.branches.push({ branch, action: "delete" });
-      }
-    await wake(role, turn);
+    if (turn) await wake(role, turn);
   }
-  if (entries[0].action === "malformed") plan.fix = entries.filter((entry) => !roles.some((role) => writes(role, entry.target)));
+  if (entries[0].action === "malformed") plan.fix = entries.filter((entry) => !ROLES.some((role) => writes(role, entry.target)));
   plan.started = phasesOf(plan.wakes).filter((n) => !record.woke.includes(n));
   return plan;
 }
@@ -1732,16 +1597,16 @@ function actionLines(plan) {
 // A plan's lines, in the order the orchestrator acts on them (README.md § `next`).
 function planLines(plan, entries) {
   const lines = entries.map((entry) => `frontier ${frontierText(entry)}`);
-  const landing = (role) => role.lane ? [`hook before-landing-lane ${role.name}`, `hook after-landing-lane ${role.name}`] : [];
+  const landing = (role) => reviews(role) ? [`hook before-landing-review ${role.name}`, `hook after-landing-review ${role.name}`] : [];
   if (plan.land.length) return [...lines, ...plan.land.flatMap((role) => { const [before, after] = landing(role); return [before, `land ${role.name}`, after]; })];
   lines.push(...plan.fix.map((entry) => `fix ${frontierText(entry)}`));
-  for (const wake of plan.wakes) lines.push(...(wake.rejected ?? []).map((entry) => `repair ${wake.role.name} ${frontierText(entry)}`));
+  for (const wake of plan.wakes) lines.push(...(wake.inPlace ? wake.turn.malformed : []).map((entry) => `repair ${wake.role.name} ${frontierText(entry)}`));
   const { before, actions, after } = actionLines(plan);
   lines.push(...before, ...actions, ...after, ...plan.started.map((n) => `hook phase-started ${n}`));
-  for (const { role, model, phase, worktree, assignment, resources, newInstance } of plan.wakes) {
-    const field = (key, value) => `wake ${role.name} ${key}${value === undefined ? "" : ` ${value}`}`;
-    lines.push(`hook before-spawning-agent ${role.name}`, field("profile", role.profile), ...(role.lane ? [field("lane", role.lane)] : []), ...(model ? [field("model", model)] : []),
-      field("phase", role.phase), field("worktree", worktree), field("assignment", assignment), ...resources.map((name) => field("resource", name)), ...(newInstance ? [field("new")] : []),
+  for (const { role, model, worktree, assignment, resources } of plan.wakes) {
+    const field = (key, value) => `wake ${role.name} ${key} ${value}`;
+    lines.push(`hook before-spawning-agent ${role.name}`, field("profile", role.profile), ...(model ? [field("model", model)] : []),
+      field("phase", role.phase), field("worktree", worktree), field("assignment", assignment), ...resources.map((name) => field("resource", name)),
       `hook after-spawning-agent ${role.name}`, ...landing(role));
   }
   return lines;
@@ -1770,7 +1635,7 @@ function removeWorktree(root, path) {
 }
 // Carries out what a plan does to worktrees and branches, from the worktree `root`, in order: worktree removals, branch
 // deletions, creations, and moves, worktree creations, and the closing removals. Each turn on a branch it deletes leaves
-// the turn record of `pipelineBranch` as the branch goes, so no later branch of that name is taken for the lane.
+// the turn record of `pipelineBranch` as the branch goes, so no later branch of that name is taken for the pipeline's.
 async function applyActions(root, plan, act, pipelineBranch) {
   for (const { path } of plan.removals) await act(`remove-worktree ${path}`, () => removeWorktree(root, path));
   for (const { branch } of plan.branches.filter((each) => each.action === "delete")) await act(`delete-branch ${branch}`, () => {
@@ -1803,7 +1668,7 @@ async function applyPlan(ctx, plan) {
   for (const wake of plan.wakes)
     await act(`write ${wake.assignment}`, () => {
       const tip = requireCommit(wake.worktree, "HEAD", "HEAD");
-      const reviewHead = wake.role.profile === "reviewer" ? reviewHeadOf(root, tip) ?? fail(`${wake.worktree} is at ${tip}, which holds no review head`) : null;
+      const reviewHead = reviews(wake.role) ? reviewHeadOf(root, tip) ?? fail(`${wake.worktree} is at ${tip}, which holds no review head`) : null;
       for (const [path, contents] of assignmentOf(ctx, wake, tip, reviewHead)) {
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, contents);
@@ -1818,7 +1683,6 @@ async function applyPlan(ctx, plan) {
 async function cmdNext(args) {
   const ctx = await contextOf(args, "next");
   const plan = await planOf(ctx);
-  refuseStrayRemovals("next", plan);
   process.stdout.write(`${planLines(plan, ctx.frontier).join("\n")}\n`);
   if (args.apply && !plan.land.length) await applyPlan(ctx, plan);
 }
@@ -1910,9 +1774,10 @@ async function cmdStart(args) {
 }
 
 // What `close` removes (README.md § `close`): nothing while the pipeline branch has no turn record, as this machine then
-// holds nothing `rp start` made for it. A lane is the pipeline's while its recorded turn is (§ recordedTurnOf). Closing
-// removes each lane's worktree, deletes each lane branch that holds no unlanded commits, and last removes the pipeline
-// worktree unless that is the main checkout. `gone` names each turn of a lane whose branch no longer exists.
+// holds nothing `rp start` made for it. A recorded turn on a branch other than the pipeline branch is the pipeline's while
+// its branch holds its commit (§ recordedTurnOf). Closing removes each such turn's worktree, deletes each such branch that
+// holds no unlanded commits, and last removes the pipeline worktree unless that is the main checkout. `gone` names each
+// such turn whose branch no longer exists.
 function closingOf(args) {
   const { root, rel } = locate(args._[0] ?? misused("close", "missing <pipeline folder>"));
   const { folder } = pipelineFolder(rel, "close");
@@ -1923,21 +1788,20 @@ function closingOf(args) {
   const tip = commitOf(root, `refs/heads/${pipelineBranch}`) ?? fail(`close: the pipeline branch ${pipelineBranch} does not exist`);
   const seat = worktreeOf(root, pipelineBranch);
   const registered = worktreesOf(root).map((each) => each.path).filter((path) => path && existsSync(path)).map((path) => realpathSync(path));
-  for (const name of Object.keys(record.turns)) {
-    const { profile, lane } = parseRole(name), role = roleFor(profile, lane), recorded = lane && recordedTurnOf(root, record, pipelineBranch, role);
-    if (recorded && !recorded.tip) gone.push(name);
-    if (!recorded?.holds) continue;
-    const worktree = worktreeOf(root, recorded.branch);
-    if (worktree !== recorded.turn.worktree && registered.includes(recorded.turn.worktree)) fail(`close: ${recorded.turn.worktree} no longer has ${recorded.branch} checked out: check it out there, or remove that worktree`);
-    if (worktree) plan.removals.push({ role, path: worktree });
-    if (!unlandedOf(root, tip, recorded.tip, role).length) plan.branches.push({ branch: recorded.branch, action: "delete" });
+  for (const [name, turn] of Object.entries(record.turns).filter(([, { branch }]) => branch !== pipelineBranch)) {
+    const recorded = recordedTurnOf(root, record, name), worktree = worktreeOf(root, turn.branch);
+    if (!recorded.tip) gone.push(name);
+    if (!recorded.holds) continue;
+    if (worktree !== turn.worktree && registered.includes(turn.worktree)) fail(`close: ${turn.worktree} no longer has ${turn.branch} checked out: check it out there, or remove that worktree`);
+    if (worktree) plan.removals.push({ role: { name }, path: worktree });
+    if (!unlandedOf(root, tip, recorded.tip).length) plan.branches.push({ branch: turn.branch, action: "delete" });
   }
   if (seat && seat !== main) plan.closing.push({ role: PIPELINE_SEAT, path: seat });
   return { main, pipelineBranch, plan, record, gone };
 }
-// Prints what closing the pipeline removes; with `--apply`, first takes out of the turn record each turn of a lane
-// whose branch is gone, so no branch made later under its name is taken for the lane, then removes what it printed,
-// from the main checkout, and last keeps in the turn record only the turns of the lanes whose branches it keeps,
+// Prints what closing the pipeline removes; with `--apply`, first takes out of the turn record each turn
+// whose branch is gone, so no branch made later under its name is taken for it, then removes what it printed,
+// from the main checkout, and last keeps in the turn record only the turns whose branches it keeps,
 // removing the record when none remain.
 async function cmdClose(args) {
   const { main, pipelineBranch, plan, record, gone } = closingOf(args);
@@ -1950,7 +1814,7 @@ async function cmdClose(args) {
   await applyActions(main, plan, act, pipelineBranch);
   const left = readRecord(main, pipelineBranch);
   if (left.folder === null) return;
-  const kept = Object.entries(left.turns).filter(([name]) => { const role = parseRole(name); return role.lane && recordedTurnOf(main, left, pipelineBranch, roleFor(role.profile, role.lane))?.holds; });
+  const kept = Object.entries(left.turns).filter(([name, { branch }]) => branch !== pipelineBranch && recordedTurnOf(main, left, name).holds);
   if (kept.length) await recording("write the turn record", () => writeRecord(main, pipelineBranch, { ...left, turns: Object.fromEntries(kept) }));
   else await recording("remove the turn record", () => rmSync(recordPath(main, pipelineBranch), { force: true }));
 }
@@ -1962,18 +1826,17 @@ async function cmdLand(args) {
   const ctx = await contextOf(args, "land");
   const { root, folder, pipelinesRoot, tip, record } = ctx;
   const name = args.role ?? misused("land", "--role <role> is required");
-  const { profile, lane } = parseRole(name) ?? misused("land", `--role names a role, <profile>[-<lane>]: ${name}`);
-  const role = roleFor(profile, lane);
-  const recorded = recordedTurnOf(root, record, ctx.pipelineBranch, role) ?? fail(`land: no turn of ${name} is recorded: rp next --apply records each role it wakes`);
-  const { turn, branch, tip: branchTip } = recorded;
+  const role = roleNamed(name) ?? misused("land", `--role names no role: ${name}`);
+  const recorded = recordedTurnOf(root, record, name) ?? fail(`land: no turn of ${name} is recorded: rp next --apply records each role it wakes`);
+  const { turn, tip: branchTip } = recorded, { branch } = turn;
   if (!branchTip) fail(`land: ${turn.worktree}: its branch ${branch} does not exist`);
   if (!recorded.holds) fail(`land: ${turn.worktree}: ${branch} does not hold the turn commit ${turn.commit}`);
-  const bring = bringOf(ctx, role, branchTip, profile === "reviewer" ? turn["review-head"] : turn.commit);
+  const bring = bringOf(ctx, role, branch, branchTip, reviews(role) ? turn["review-head"] : turn.commit);
   if (bring.refused) fail(`land: ${turn.worktree}: ${bring.refused}`);
   const { pipeline, state, rejected } = await landingOf(ctx, bring);
   if (rejected.length) fail(`land: ${turn.worktree}: the turn brings malformed files:\n${rejected.map(frontierText).join("\n")}`);
 
-  // The role's artifact or candidate is certified at its turn commit; each approval it brings at the review head its
+  // The role's artifact is certified at its turn commit; each approval it brings at the review head its
   // reviewer read, with the pipeline commit that holds it as its approved commit, unless that review head does not resolve or the
   // commit's code is not its: that approval lands uncertified, any certification its path held removed, as is that of a
   // review thread the turn brings open or withdrawn.
@@ -2022,8 +1885,8 @@ function seatOf(args, command) {
   const base = join(root, folder);
   if (!lstatOf(base)?.isDirectory()) fail(`cannot read ${folder}: not a folder in the working tree`);
   const name = args.role ?? misused(command, "missing --role <role>");
-  const role = parseRole(name) ?? misused(command, `--role names a role, <profile>[-<lane>]: ${name}`);
-  return { root, folder, base, role: roleFor(role.profile, role.lane) };
+  if (parseRole(name)?.seat) wrong(command, `${name} is a seat of a council, which writes in no thread and in no pipeline file`, "members speak in their council, with rp council post, and what they confirm is written as the council's role");
+  return { root, folder, base, role: roleNamed(name) ?? misused(command, `--role names no role: ${name}`) };
 }
 // The pipeline-relative path of the file a path option names against the process directory, or null when it lies
 // outside the pipeline folder at `base`.
@@ -2254,15 +2117,12 @@ function openThread(seat, command, values, body, args) {
 }
 // What to run instead of a thread about the intent.
 const ESCALATION = "raise a disagreement on what the intent means or demands with rp thread escalate --cites <thread path | evidence path> --body <file | ->";
-// The refusal of a thread a production lane would open.
-const laneOpensNone = (command, role) => wrong(command, `${role.name} is a production lane, which opens no thread`, "state it in your candidate: the producer resolves where candidates differ when it consolidates them");
 
 // `thread open`: the role's thread to the owner of the artifact it questions, with its first message.
 function cmdThreadOpen(args) {
   const command = "thread open", seat = seatOf(args, command), { role } = seat;
   const about = args.about ?? misused(command, "missing --about <spec | design-doc | implementation>");
   const artifacts = PHASES.map((phase) => phase.name);
-  if (isProductionLane(role.name)) laneOpensNone(command, role);
   if (about === "intent") wrong(command, "the intent is the owner's", ESCALATION);
   if (!artifacts.includes(about)) misused(command, `--about names spec, design-doc, or implementation: ${about}`);
   if (role.profile === "reviewer" && about !== "implementation") wrong(command, `${role.name} opens its review about implementation`, "open it with --about implementation; take what the issue means or demands to the owner with rp thread escalate");
@@ -2279,14 +2139,13 @@ function cmdThreadOpen(args) {
 function cmdThreadEscalate(args) {
   const command = "thread escalate", seat = seatOf(args, command), { role } = seat;
   if (!args.cites?.trim()) misused(command, "--cites names the thread the disagreement comes from or the path of its evidence");
-  if (isProductionLane(role.name)) laneOpensNone(command, role);
   openThread(seat, command, { status: "escalated", opener: role.name, recipient: OWNERS.intent, about: "intent", cites: args.cites }, bodyOf(args, command, true), args);
 }
 
-// Whether `thread`, at `rel`, is the approval the seat's role writes in again: its lane's review thread, approved.
+// Whether `thread`, at `rel`, is the approval the seat's role writes in again: its review thread, approved.
 function ownApproval(seat, rel, thread) {
   if (!isApproval(thread) || thread.opener !== seat.role.name) return false;
-  return reviewThreadOf(readdirSync(join(seat.base, "threads")).map((name) => `threads/${name}`), seat.role.lane) === rel;
+  return reviewThreadOf(readdirSync(join(seat.base, "threads")).map((name) => `threads/${name}`)) === rel;
 }
 
 // `thread reply`: the role's message at the end of an open thread that awaits it, or of its own approval, which it opens.
@@ -2336,7 +2195,7 @@ function cmdValidate(args) {
   if (args.file !== null && !only)
     wrong(command, `${args.file} lies outside ${seat.folder}, as --file resolves against the process directory`, `give --file ${seat.base}/<its path in the pipeline folder>`);
   if (args.file !== null && !writes(role, only))
-    wrong(command, `${args.file} is no file of ${role.name}, whose files are its artifact or candidate and the threads naming it`, "run rp validate without --file to check them all");
+    wrong(command, `${args.file} is no file of ${role.name}, whose files are its artifact and the threads naming it`, "run rp validate without --file to check them all");
   const pipeline = readWorktree(seat.root, seat.folder, only ? toward(only) : towardWrites(role));
   if (only && !pipeline.files.has(only)) fail(`cannot read ${seat.folder}/${only}: missing`);
   const rejected = parseFiles(pipeline, seat.folder, null, false).invalid;
