@@ -506,13 +506,13 @@ function turnOf(args, command) {
   requireUnanswered(turn, command);
   return turn;
 }
-// Records a seat's answer, its last write: only one is ever recorded. `more` is a line to print after it.
+// Records a seat's answer, its last write: only one is ever recorded. `more` is a line to print before the last, which ends the turn.
 function record(turn, command, first, message = "", more = "") {
   const { folder, n, seat } = turn, path = answerPath(folder, n, seat);
   writeWhole(path, (scratch) => writeFileSync(scratch, Buffer.concat([Buffer.from(`${first}\n`), Buffer.from(message)])), (scratch) => {
     try { linkSync(scratch, path); } catch (error) { if (error.code === "EEXIST") requireUnanswered(turn, command); throw error; }
   });
-  process.stdout.write(`step ${n} answered: end your turn\n${more}`);
+  process.stdout.write(`step ${n} answered: ${more}end your turn\n`);
 }
 // The message `--body` gives: the bytes of the file it names, against the process directory, or of standard input for `-`.
 function messageOf(args, command) {
@@ -556,7 +556,7 @@ async function cmdPost(args, publishable) {
   if (turn.step.kind === "Position") requireChecks(turn, command, OUTCOMES, "run in your worktree");
   const message = messageOf(args, command);
   if (!drafts(turn.step)) return record(turn, command, "post", message, turn.step.kind === "Respond" && !canConfirm(turn.folder, turn.round, turn.n)
-    ? "Your post asks for discussion. To ask for the next draft, run `council redraft` when you next answer this draft.\n" : "");
+    ? "your post asks for discussion. To ask for the next draft, run `council redraft` when you next answer this draft.\n" : "");
   const digest = await freeze(turn, command, async (draft) => {
     const reason = args.open ? null : await publishable(turn.folder, draft);
     if (reason) wrong(command, `the draft cannot be published: ${reason}`, `correct it in ${pathsOf(turn.folder).draft}, and run the command again`);

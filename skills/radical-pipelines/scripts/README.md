@@ -422,7 +422,7 @@ node rp.mjs council confirm <council folder> --role <seat> --step <n>
 node rp.mjs council redraft <council folder> --role <seat> --step <n>
 ```
 
-`council` records the one answer of a seat to the current step of the open round whose folder is `<council folder>`, and prints `step <n> answered: end your turn`. After a member's message in a step that cannot confirm the draft, it adds that the message asks for discussion, and `redraft` for the next draft. The seat's assignment states the command with its folder, role, and step.
+`council` records the one answer of a seat to the current step of the open round whose folder is `<council folder>`, and prints `step <n> answered: end your turn`. After a member's message in a step that cannot confirm the draft, it says before `end your turn` that the message asks for discussion, and `redraft` for the next draft. The seat's assignment states the command with its folder, role, and step.
 
 - `post` answers with a message: the bytes of the file `--body` names, or of standard input for `-`. The secretary's also freezes the draft: it copies `draft/` and `map.md`, following links, to `drafts/<n>/`, which the members read and `land` publishes, and records a digest of the copy: every path, content, and mode.
 - `--open` is the secretary's, for a draft that still holds an open block. A draft posted without it is refused when it cannot be published (§ Publication): `post` builds the publication as `land` would, moving no branch.

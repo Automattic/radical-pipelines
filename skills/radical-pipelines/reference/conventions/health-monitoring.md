@@ -14,7 +14,7 @@ Inspect the run's worktrees and councils' folders, and the state of its roles, e
 
 1. **Pending permission requests** — find them per `tools/<tool>.md` and tell the owner, who answers them.
 2. **Stalled roles** — a role that has not ended its turn, has no pending permission request, and has produced no commit, file write, or tool output for the threshold. One whose long check still shows activity is at work.
-3. **Dead roles** — a role whose session is gone or whose turn failed.
+3. **Dead roles** — a role that has not ended its turn and whose session is gone or whose turn failed.
 4. **Login or API-key errors** — a role or the orchestrator hit a provider authentication failure.
 5. **Network failures** — a tool call failed with a transient network error.
 6. **Steps that never land** — compare the roles the current step woke with their reports and live sessions. Land each that has ended its turn and is not landed (`../run/loop.md` § One step, step 5); treat a role that has not ended its turn and has no live session as a dead role.

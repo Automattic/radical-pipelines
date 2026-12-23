@@ -402,7 +402,7 @@ describe("answers", () => {
   });
 
   it("without a message is `confirm` where the draft can be confirmed and `redraft` in every other response, each refused in the other's", async () => {
-    const [a] = seats("a"), AGAIN = "Your post asks for discussion. To ask for the next draft, run `council redraft` when you next answer this draft.\n";
+    const [a] = seats("a"), AGAIN = "your post asks for discussion. To ask for the next draft, run `council redraft` when you next answer this draft.\n";
     // Each case: the steps before the response, and whether it can confirm the draft.
     const cases = [[[POSITIONS, MERGED], true], [upToDraft(2), true], [[POSITIONS, ["Merge", "open"], ["Respond", AGREED], ["Settle", "Draft."]], true],
       [[POSITIONS, ["Merge", "open"]], false], [[POSITIONS, MERGED, ["Respond", OBJECTION]], false], [[POSITIONS, ["Merge", "open"], ["Respond", OBJECTION]], false]];
@@ -412,7 +412,7 @@ describe("answers", () => {
       else await refused(folder, /council confirm: this draft cannot be confirmed\nrun council redraft once/, () => confirm(folder, a, at));
       assert.deepEqual(await (confirms ? confirm : redraft)(folder, a, at), { stdout: done });
       assert.equal(readFileSync(join(folder, "answers", String(at), a), "utf8"), confirms ? "confirm\n" : "redraft\n");
-      assert.deepEqual(await post(posting, a, at), { stdout: confirms ? done : done + AGAIN });
+      assert.deepEqual(await post(posting, a, at), { stdout: confirms ? done : `step ${at} answered: ${AGAIN}end your turn\n` });
     }
   });
 
