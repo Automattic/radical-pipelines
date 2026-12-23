@@ -363,14 +363,10 @@ export const newDraft = (folder, n) => newDraftOf(folder, readRound(folder), n);
 // Whether step `n` confirms the draft when every member does: the first on a draft posted without --open.
 const canConfirm = (folder, round, n) => newDraftOf(folder, round, n) === "post";
 
-// What is wrong with the copy the round's last post made, or null while it gives the digest that post recorded.
-function draftFault(folder, round) {
-  const { steps } = round, at = steps.findLastIndex(drafts), [seat] = steps[at].seats, path = postedDraft(folder, steps.filter(drafts).length);
-  return digestOf(path) === answerOf(folder, round, at + 1, seat).digest ? null : `${path} is gone or no longer what ${seat} posted`;
-}
 export function requirePosted(folder, round, stop = fail) {
-  const fault = draftFault(folder, round);
-  if (fault) stop(`${fault}: remove ${folder} and run rp next: this costs the round, its positions included, and the council holds it again`);
+  const { steps } = round, at = steps.findLastIndex(drafts), [seat] = steps[at].seats, path = postedDraft(folder, steps.filter(drafts).length);
+  if (digestOf(path) !== answerOf(folder, round, at + 1, seat).digest)
+    stop(`${path} is gone or no longer what ${seat} posted: remove ${folder} and run rp next: this costs the round, its positions included, and the council holds it again`);
 }
 
 // What comes next in `round`, whoever is configured.
@@ -580,8 +576,8 @@ function agreeingTurnOf(args, command) {
     : wrong(command, "this draft can be confirmed", "in this step, confirm the draft as written or post the changes you want");
 }
 function cmdConfirm(args) {
-  const command = "council confirm", turn = agreeingTurnOf(args, command), { folder, round } = turn, fault = draftFault(folder, round);
-  if (fault) wrong(command, fault, "report it as a blocker, and stop");
+  const command = "council confirm", turn = agreeingTurnOf(args, command), { folder, round } = turn;
+  requirePosted(folder, round, (reason) => wrong(command, reason, "report this whole message as a blocker, and stop"));
   requireChecks(turn, command, ["passed"], `in the pipeline folder of your worktree, replace the artifact and its supporting folder with a copy of what ${join(postedDraft(folder, round.steps.filter(drafts).length), "files")} holds, then run`);
   record(turn, command, "confirm");
 }

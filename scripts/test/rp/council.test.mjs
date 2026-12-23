@@ -293,8 +293,9 @@ describe("opening and applying", () => {
 
   it("opens no response to a draft whose copy is gone or no longer as posted, nor wakes anyone for it, writing nothing", () => {
     const over = (folder) => new RegExp(`^${folder}/drafts/1 is gone or no longer what spec-producer-secretary posted: remove ${folder} and run rp next: this costs the round`);
-    // Each case: the steps, and the plan to apply: a first response, one with an answer in, and a later one.
-    for (const [i, steps] of [[POSITIONS, MERGED], [POSITIONS, MERGED, ["Respond", { a: null }]], [POSITIONS, ["Merge", "open"], ["Respond", OBJECTION]]].entries()) {
+    // Each case: the steps, and the plan to apply: a first response, one with an answer in, and a later one, also to a draft
+    // whose checks a member may have run on the changed copy, which would stand for the next draft with the posted files.
+    for (const [i, steps] of [[POSITIONS, MERGED], [POSITIONS, MERGED, ["Respond", { a: null }]], [POSITIONS, ["Merge", "open"], ["Respond", OBJECTION]], [POSITIONS, MERGED, ["Respond", OBJECTION]]].entries()) {
       const folder = round(steps, { n: i + 1 }), copy = join(folder, "drafts/1"), planned = next(folder), stops = () => {
         const before = snapshot(folder);
         assert.throws(() => applyStep(folder, planned), (error) => error instanceof RpError && over(folder).test(error.message));
@@ -451,7 +452,7 @@ describe("answers", () => {
 
   it("confirms no draft whose copy is gone or no longer as posted, writing nothing", async () => {
     const folder = talk(), [a] = seats("a"), copy = join(folder, "drafts/1"), spec = join(copy, "files/1-spec/spec.md");
-    const changed = () => refused(folder, /council confirm: .*\/drafts\/1 is gone or no longer what spec-producer-secretary posted\nreport it as a blocker, and stop$/, () => confirm(folder, a, 3));
+    const changed = () => refused(folder, new RegExp(`^council confirm: ${copy} is gone or no longer what spec-producer-secretary posted: remove ${folder} and run rp next: this costs the round, its positions included, .*\nreport this whole message as a blocker, and stop$`), () => confirm(folder, a, 3));
     writeFileSync(spec, "# Another\n");
     await changed();
     rmSync(copy, { recursive: true });
