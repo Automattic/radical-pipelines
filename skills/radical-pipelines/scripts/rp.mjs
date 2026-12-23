@@ -10,10 +10,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
 
 // The conversation of a council of several members, in its council folder (council.mjs).
-import { COUNCIL_COMMANDS, RpError, SECRETARY, applyStep, continueRound, digestOf, earlierRounds, endTurn, firstStep, modeOf, newRoundFolder, nextStep, openRound, pathsOf, readRound, roleNameOf, runnerOf } from "./council.mjs";
+import {
+  COUNCIL_COMMANDS, COUNCIL_ROLES, MEMBER_ID, RpError, SECRETARY, applyStep, continueRound, digestOf, earlierRounds, endTurn, fail, firstStep, isHash, isObject, misuse, modeOf, newRoundFolder, nextStep,
+  openRound, pathsOf, readRound, roleNameOf, rosterOf, runnerOf, wrong,
+} from "./council.mjs";
 
-// RpError is what cannot be read, or a command used wrongly: it stops the command.
-const fail = (message) => { throw new RpError(message); };
 // A malformed pipeline file: the frontier names it and nothing is computed from it.
 export class Invalid extends Error {}
 const invalid = (reason) => { throw new Invalid(reason); };
@@ -319,9 +320,6 @@ const IMPLEMENTATION = PHASES[2];
 const REVIEW_PHASE = 4;
 // What a thread is about, by name, each with the profile of the role that owns it; `owner` is the person.
 const OWNERS = { intent: "owner", ...Object.fromEntries(PHASES.map((phase) => [phase.name, phase.owner])) };
-// The profiles whose turns a council takes, and a member's id in it.
-const COUNCILS = ["spec-producer", "design-doc-producer", "reviewer"];
-const MEMBER_ID = /^[a-z0-9][a-z0-9-]*$/;
 const LATER_INPUT = /^0-intent\/(?:constraint|proposal|failure)-[1-9]\d*\.md$/;
 const THREAD = /^threads\/[^/]+\.md$/;
 
@@ -432,8 +430,7 @@ async function readCommit(root, commit, folder, reads = null) {
 // The data of a JSON file `rp` reads: the pipeline configuration, a certification, and the turn record. Each check
 // names what is malformed through `malformed(reason)`, which throws; `at` names the entry, as `<key>.<name>…`, or is
 // empty for the whole file.
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-const entryName = (at, name) => `${at}.${/^[a-z0-9][a-z0-9-]*$/.test(name) ? name : JSON.stringify(name)}`;
+const entryName = (at, name) => `${at}.${MEMBER_ID.test(name) ? name : JSON.stringify(name)}`;
 // A JSON object, holding only `keys` when given.
 function objectAt(value, at, malformed, keys = null) {
   const where = at ? `${at}: ` : "";
@@ -464,26 +461,17 @@ const MODELS = ["model", "subagent-model"];
 // config.json's `councils`: by `spec-producer`, `design-doc-producer`, or `reviewer`, the council's members in order, each
 // `{ id[, brief] }`.
 function parseCouncils(value, malformed) {
-  return Object.fromEntries(Object.entries(objectAt(value, "councils", malformed, COUNCILS)).map(([profile, members]) => {
-    const at = `councils.${profile}`, ids = new Set();
-    if (!Array.isArray(members) || !members.length) malformed(`${at}: must be a non-empty list of members`);
-    return [profile, members.map((member, i) => {
-      const memberAt = `${at}[${i}]`;
-      objectAt(member, memberAt, malformed, ["id", "brief"]);
-      if (typeof member.id !== "string" || !MEMBER_ID.test(member.id)) malformed(`${memberAt}.id: must match ${MEMBER_ID.source}`);
-      if (member.id === SECRETARY) malformed(`${memberAt}.id: ${SECRETARY} is the council's secretary, and no member's id`);
-      if (ids.has(member.id)) malformed(`${memberAt}.id: names a member twice: ${member.id}`);
-      ids.add(member.id);
-      return { id: member.id, ...("brief" in member ? { brief: textAt(member.brief, `${memberAt}.brief`, malformed) } : {}) };
-    })];
+  return Object.fromEntries(Object.entries(objectAt(value, "councils", malformed, COUNCIL_ROLES)).map(([profile, members]) => {
+    const at = `councils.${profile}`, ids = rosterOf(members, at, malformed, (member, where) => [objectAt(member, where, malformed, ["id", "brief"]).id, `${where}.id`]);
+    return [profile, members.map((member, i) => ({ id: ids[i], ...("brief" in member ? { brief: textAt(member.brief, `${at}[${i}].brief`, malformed) } : {}) }))];
   }));
 }
 // config.json's `models`: by profile; by the name `<profile>-<member id>` of a member of the pipeline configuration `config`
 // (§ membersOf); by `secretary`; or by `<profile>-secretary` for a council of several members: the model and subagent
 // model it gives, each optional, and a secretary's model alone.
 function parseModels(value, config, malformed) {
-  const secretaries = [SECRETARY, ...COUNCILS.filter((profile) => isCouncil(config, profile)).map((profile) => roleNameOf(profile, SECRETARY))];
-  const keys = [...PROFILES, ...COUNCILS.flatMap((profile) => idsOf(config, profile).filter(Boolean).map((id) => roleNameOf(profile, id))), ...secretaries];
+  const secretaries = [SECRETARY, ...COUNCIL_ROLES.filter((profile) => isCouncil(config, profile)).map((profile) => roleNameOf(profile, SECRETARY))];
+  const keys = [...PROFILES, ...COUNCIL_ROLES.flatMap((profile) => idsOf(config, profile).filter(Boolean).map((id) => roleNameOf(profile, id))), ...secretaries];
   const models = {};
   for (const [key, entry] of Object.entries(objectAt(value, "models", malformed))) {
     const at = entryName("models", key);
@@ -604,11 +592,10 @@ function parseCertification(bytes, path, approval) {
     inputs.set(match[1], match[2]);
   }
   const approved = data["approved-commit"];
-  if (approval && (typeof approved !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(approved))) malformed("approved-commit must be a full commit hash");
-  if ("members" in data && !isMemberList(data.members)) malformed("members must be a non-empty list of member ids");
+  if (approval && !isHash(approved)) malformed("approved-commit must be a full commit hash");
+  if ("members" in data) rosterOf(data.members, "members", malformed);
   return { inputs, approvedCommit: approval ? approved : null, members: approval ? data.members ?? ["default"] : null };
 }
-const isMemberList = (value) => Array.isArray(value) && value.length > 0 && value.every((id) => typeof id === "string" && MEMBER_ID.test(id));
 
 // A later input's `target`: the names of the artifacts it targets.
 export function parseTargets(value) {
@@ -627,8 +614,8 @@ const MESSAGE = /^## (\S+) — ([0-9a-f]{7,64})$/, NAMED_COMMIT = /^[0-9a-f]{7,6
 // profile; or null when the grammar does not hold.
 export function parseRole(name) {
   if (name === "owner" || PROFILES.includes(name)) return { profile: name, seat: null };
-  const match = name.match(/^(spec-producer|design-doc-producer|reviewer)-([a-z0-9][a-z0-9-]*)$/);
-  return match ? { profile: match[1], seat: match[2] } : null;
+  const profile = COUNCIL_ROLES.find((role) => name.startsWith(`${role}-`)), seat = profile && name.slice(profile.length + 1);
+  return seat && MEMBER_ID.test(seat) ? { profile, seat } : null;
 }
 
 // A review thread: one the review council opens to the implementer.
@@ -1482,24 +1469,25 @@ function readRecord(root, pipelineBranch) {
   const phases = (value, at) => { if (!Array.isArray(value) || !value.every((n) => Number.isInteger(n) && n >= 1 && n <= REVIEW_PHASE)) malformed(`${at}: must be a list of phases`); };
   text(data.folder, "folder");
   for (const key of ["woke", "complete", "reported"]) phases(data[key], key);
-  const hash = (value) => typeof value === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
   for (const [name, turn] of Object.entries(objectAt(data.turns, "turns", malformed))) {
     const at = entryName("turns", name), role = parseRole(name);
     if (!role || role.profile === "owner") malformed(`${at}: names no role`);
     objectAt(turn, at, malformed, ["worktree", "branch", "commit", "review-head", "round", "member", "members", "reviewed"]);
     for (const key of ["worktree", ...(role.seat === null || "branch" in turn ? ["branch"] : []), ...["round", "member"].filter((each) => each in turn)]) text(turn[key], `${at}.${key}`);
-    if (!hash(turn.commit)) malformed(`${at}.commit: must be a full commit hash`);
+    if (!isHash(turn.commit)) malformed(`${at}.commit: must be a full commit hash`);
     const lands = role.profile === "reviewer" && "branch" in turn;
-    if (lands ? !hash(turn["review-head"]) : "review-head" in turn) malformed(`${at}.review-head: ${lands ? "must be a full commit hash" : "is only on a reviewer's turn"}`);
-    if ("members" in turn && !isMemberList(turn.members)) malformed(`${at}.members: must be a non-empty list of member ids`);
-    if ("members" in turn && !NAMED_COMMIT.test(turn.reviewed)) malformed(`${at}.reviewed: must be the commit a message names`);
+    if (lands ? !isHash(turn["review-head"]) : "review-head" in turn) malformed(`${at}.review-head: ${lands ? "must be a full commit hash" : "is only on a reviewer's turn"}`);
+    if ("members" in turn) {
+      rosterOf(turn.members, `${at}.members`, malformed);
+      if (!NAMED_COMMIT.test(turn.reviewed)) malformed(`${at}.reviewed: must be the commit a message names`);
+    }
   }
   if (data.councils) text(data.councils, "councils");
   if (data.round) {
     const { role, folder, tip, landing } = objectAt(data.round, "round", malformed, ["role", "folder", "tip", "landing"]);
-    if (!COUNCILS.includes(role)) malformed(`round.role: must be one of ${COUNCILS.join(", ")}`);
+    if (!COUNCIL_ROLES.includes(role)) malformed(`round.role: must be one of ${COUNCIL_ROLES.join(", ")}`);
     text(folder, "round.folder");
-    for (const [key, value] of [["tip", tip], ...(landing === undefined ? [] : [["landing", landing]])]) if (!hash(value)) malformed(`round.${key}: must be a full commit hash`);
+    for (const [key, value] of [["tip", tip], ...(landing === undefined ? [] : [["landing", landing]])]) if (!isHash(value)) malformed(`round.${key}: must be a full commit hash`);
   }
   return { ...structuredClone(NO_RECORD), ...data };
 }
@@ -2287,10 +2275,8 @@ function isAncestor(root, ancestor, commit) {
 
 // --- role commands ------------------------------------------------------------------
 
-// A wrong use of `command`: what was wrong, then, on a line of its own, what to run instead.
-const wrong = (command, what, instead) => fail(`${command}: ${what}\n${instead}`);
 // A command line `command` does not take: what was wrong, then the command's form.
-const misused = (command, what) => wrong(command, what, `usage: node rp.mjs ${COMMANDS[command].usage}`);
+const misused = (command, what) => misuse(COMMANDS[command], command, what);
 
 // What a role command acts on: the worktree `root` holding the pipeline folder it is given, the folder, its path `base`
 // in the working tree, and the role `--role` names, which the command acts as. It reads no other pipeline file.

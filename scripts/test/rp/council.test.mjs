@@ -171,7 +171,8 @@ describe("what comes next in a round", () => {
       [() => "{", /round\.json: not valid JSON/], [() => [], /round: must be a JSON object/],
       [({ commit, ...data }) => data, /round: missing commit/], [at("extra", 1), /round: unexpected key: extra/],
       [at("role", "implementer"), /role: must be one of/], [at("pipeline", ".pipelines/demo"), /pipeline: must be an absolute path/], [at("commit", "abc"), /commit: must be a full commit hash/],
-      [at("members", ["a"]), /members: must be two or more/], [at("members", ["a", "a"]), /members: must be/], [at("members", ["a", "secretary"]), /members: must be/], [at("members", ["a", "B"]), /members: must be/],
+      [at("members", "a"), /members: must be a non-empty list of members/], [at("members", []), /members: must be a non-empty list of members/], [at("members", ["a"]), /members: must be two or more members/],
+      [at("members", ["a", "a"]), /members\[1\]: names a member twice: a/], [at("members", ["a", "secretary"]), /members\[1\]: secretary is the council's secretary/], [at("members", ["a", "B"]), /members\[1\]: must match/],
       [at("frontier", "produce spec"), /frontier: must be a JSON object/], [at("steps", {}), /steps: must be a list/],
       [at("steps.0.kind", "Vote"), /steps\.1\.kind: must be one of/], [at("steps.0.seats", [`${SPEC}-a`]), /steps\.1\.seats: must be/], [at("steps.0.woken", ["a"]), /steps\.1\.woken: must be/],
       [at("steps.0.unanswered", { [`${SPEC}-a`]: 0 }), /steps\.1\.unanswered: must/], [at("steps.0.unanswered", { a: 1 }), /steps\.1\.unanswered: must/], [at("steps.0.checks", ["checks/1"]), /steps\.1\.checks: must be/],
@@ -185,8 +186,29 @@ describe("what comes next in a round", () => {
     rmSync(path);
     assert.throws(() => next(folder), /cannot read .*round\.json: missing/);
     writeFileSync(path, good);
-    put(join(folder, "answers/1", `${SPEC}-a`), "maybe\nA message.\n");
-    assert.throws(() => next(folder), /answers\/1\/spec-producer-a: its first line must be post, open, or ready/);
+    for (const first of ["maybe", "post 7", "post it"]) {
+      put(join(folder, "answers/1", `${SPEC}-a`), `${first}\nA message.\n`);
+      assert.throws(() => next(folder), /answers\/1\/spec-producer-a: its first line must be post, open, or ready/, first);
+    }
+  });
+
+  it("stops on a step that is over without one of its answers, whichever it is, and writes no thread without it", () => {
+    const steps = [POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", READY]];
+    for (const answer of [`1/${SPEC}-a`, `1/${SPEC}-b`, `2/${SPEC}-secretary`, `3/${SPEC}-b`]) {
+      rmSync(rounds, { recursive: true, force: true });
+      const folder = round(steps), path = join(folder, "answers", answer);
+      applyStep(folder, next(folder));
+      const thread = readFileSync(join(folder, "thread.md"), "utf8");
+      rmSync(path);
+      const stops = (action) => assert.throws(action, (error) => error instanceof RpError && error.message.startsWith(`cannot read ${path}: missing`), answer);
+      stops(() => next(folder));
+      stops(() => applyStep(folder, wake(folder, 5, "Revise", ["secretary"], 1)));
+      stops(() => continueRound(folder));
+      assert.equal(readFileSync(join(folder, "thread.md"), "utf8"), thread);
+    }
+    // In the last step, whose seats still answer, it only wakes the seat.
+    const folder = round([...steps.slice(0, 3), ["Respond", { a: "ready" }]], { n: 2 });
+    assert.deepEqual(next(folder), wake(folder, 4, "Respond", ["b"], 1));
   });
 });
 

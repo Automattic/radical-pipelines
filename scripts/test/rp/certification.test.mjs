@@ -42,6 +42,8 @@ describe("a certification that cannot be read stops the command", () => {
     ["a pin naming no pinnable path", [SPEC_CERTIFICATION, { inputs: ["notes.txt@0123456789ab"] }], /inputs entry names no pipeline input: notes.txt/],
     ["an approval's without an approved commit", [APPROVAL_CERTIFICATION, { inputs: [PIN] }], /missing approved-commit/],
     ["an approval's approved commit that is no full commit hash", [APPROVAL_CERTIFICATION, { inputs: [PIN], "approved-commit": "abc1234" }], /approved-commit must be a full commit hash/],
+    ...[["nobody", [], /members: must be a non-empty list of members/], ["a member twice", ["a", "a", "b"], /members\[1\]: names a member twice: a/], ["the secretary", ["a", "b", "secretary"], /members\[2\]: secretary is the council's secretary/],
+      ["a malformed id", ["a", "B"], /members\[1\]: must match/]].map(([who, members, reason]) => [`an approval by ${who}`, [APPROVAL_CERTIFICATION, { inputs: [PIN], "approved-commit": "a".repeat(40), members }], reason]),
   ];
   for (const [what, [path, data], reason] of malformed)
     it(`on ${what}`, () => {

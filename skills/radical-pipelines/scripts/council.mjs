@@ -131,8 +131,20 @@
 //                             Its message is the reason, naming files by their path in the draft folder. `draft` also holds
 //                             `map.md`, which is not published. May return a promise.
 //
+// SHARED CRITERIA, which rp.mjs reads its own files and commands by
+//
+//   COUNCIL_ROLES, MEMBER_ID, SECRETARY
+//     The roles a council takes the turn of, the pattern of a member's id, and the secretary's.
+//   rosterOf(entries, at, malformed, idIn)
+//     The member ids of a council, in order, from a list wherever it is recorded: one or more, each an id, none the
+//     secretary's, none twice. `at` names the list. `idIn(entry, where)` gives an entry's id and the name of its place, when
+//     the entry is more than the id. What is malformed goes to `malformed(reason)`, which throws.
+//   isObject(value), isHash(value)
+//     Whether a value is a JSON object, or a full commit hash.
+//
 // ERRORS
 //
+//   `fail`, `wrong` (a wrong use of a command), and `misuse` (a command line it does not take) throw them.
 //   RpError is the one class thrown on purpose, for what cannot be read, is malformed, or is refused, and nothing is written
 //   then. rp.mjs imports it as its own, so one `catch` serves both files.
 
@@ -144,18 +156,34 @@ import { isDeepStrictEqual } from "node:util";
 
 // What cannot be read, or a command used wrongly: stops the command.
 export class RpError extends Error {}
-const fail = (message) => { throw new RpError(message); };
+export const fail = (message) => { throw new RpError(message); };
 // A wrong use of `command`: what was wrong, then, on a line of its own, what to run instead.
-const wrong = (command, what, instead) => fail(`${command}: ${what}\n${instead}`);
-// A command line `command` does not take: what was wrong, then the command's form.
-const misused = (command, what) => wrong(command, what, `usage: node rp.mjs ${COUNCIL_COMMANDS[command].usage}`);
+export const wrong = (command, what, instead) => fail(`${command}: ${what}\n${instead}`);
+// A command line `command`, whose form is `usage`, does not take: what was wrong, then that form.
+export const misuse = ({ usage }, command, what) => wrong(command, what, `usage: node rp.mjs ${usage}`);
+const misused = (command, what) => misuse(COUNCIL_COMMANDS[command], command, what);
+
+export const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+export const isHash = (value) => typeof value === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
 
 // --- seats and steps --------------------------------------------------------------
 
 const REVIEWER = "reviewer";
-const COUNCIL_ROLES = ["spec-producer", "design-doc-producer", REVIEWER];
-const MEMBER_ID = /^[a-z0-9][a-z0-9-]*$/;
+export const COUNCIL_ROLES = ["spec-producer", "design-doc-producer", REVIEWER];
+export const MEMBER_ID = /^[a-z0-9][a-z0-9-]*$/;
 export const SECRETARY = "secretary";
+export function rosterOf(entries, at, malformed, idIn = (entry, where) => [entry, where]) {
+  if (!Array.isArray(entries) || !entries.length) malformed(`${at}: must be a non-empty list of members`);
+  const ids = [];
+  for (const [i, entry] of entries.entries()) {
+    const [id, where] = idIn(entry, `${at}[${i}]`);
+    if (typeof id !== "string" || !MEMBER_ID.test(id)) malformed(`${where}: must match ${MEMBER_ID.source}`);
+    if (id === SECRETARY) malformed(`${where}: ${SECRETARY} is the council's secretary, and no member's id`);
+    if (ids.includes(id)) malformed(`${where}: names a member twice: ${id}`);
+    ids.push(id);
+  }
+  return ids;
+}
 export const roleNameOf = (role, id) => `${role}-${id}`;
 export const runnerOf = (members) => members[0];
 
@@ -236,8 +264,6 @@ const roundPath = (folder) => join(folder, "round.json");
 export const newRoundFolder = (rounds) => nextIn(rounds);
 export const earlierRounds = (folder) => numbersIn(dirname(folder)).filter((n) => n < Number(basename(folder))).map((n) => join(dirname(folder), String(n)));
 
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-const isHash = (value) => typeof value === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
 // An object holding every one of `keys`, any of `optional`, and no other.
 function holding(value, at, keys, malformed, optional = []) {
   if (!isObject(value)) malformed(`${at}: must be a JSON object`);
@@ -253,8 +279,7 @@ function roundOf(data, malformed) {
   if (!COUNCIL_ROLES.includes(role)) malformed(`role: must be one of ${COUNCIL_ROLES.join(", ")}`);
   if (typeof pipeline !== "string" || !isAbsolute(pipeline)) malformed("pipeline: must be an absolute path");
   if (!isHash(commit)) malformed("commit: must be a full commit hash");
-  if (!Array.isArray(members) || members.length < 2 || new Set(members).size !== members.length || !members.every((id) => typeof id === "string" && MEMBER_ID.test(id) && id !== SECRETARY))
-    malformed(`members: must be two or more member ids, each once and none ${SECRETARY}`);
+  if (rosterOf(members, "members", malformed).length < 2) malformed("members: must be two or more members");
   if (!isObject(frontier)) malformed("frontier: must be a JSON object");
   if (!Array.isArray(steps)) malformed("steps: must be a list");
   for (const [i, step] of steps.entries()) {
@@ -283,11 +308,12 @@ function answerOf(folder, n, seat) {
   const path = answerPath(folder, n, seat), text = textOf(path);
   if (text === null) return null;
   const [first] = text.split("\n", 1), [kind, digest] = first.split(" ");
-  if (!["post", "open", "ready"].includes(kind)) fail(`${path}: its first line must be post, open, or ready`);
+  if (!["post", "open", "ready"].includes(kind) || (digest !== undefined && !isDigest(digest))) fail(`${path}: its first line must be post, open, or ready, and after a draft's its digest`);
   return { kind, digest, message: text.slice(first.length + 1) };
 }
-// Each step's answers, in the order of its seats, a missing one null.
-const answersOf = (folder, round) => round.steps.map((step, i) => step.seats.map((seat) => answerOf(folder, i + 1, seat)));
+// Each step's answers, in the order of its seats; in the last step alone one may be missing, null.
+const answersOf = (folder, { steps }) => steps.map((step, i) => step.seats.map((seat) =>
+  answerOf(folder, i + 1, seat) ?? (i + 1 < steps.length ? fail(`cannot read ${answerPath(folder, i + 1, seat)}: missing, and step ${i + 1} is over`) : null)));
 
 // The thread: every answer of the finished steps, in order.
 function threadOf(folder, round) {
