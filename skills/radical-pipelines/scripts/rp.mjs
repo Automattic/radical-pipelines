@@ -1809,8 +1809,8 @@ const actOf = (command) => async (what, action) => {
 // The files a worktree holds that its branch lacks, modified or untracked, whatever the repository's status
 // configuration shows; files Git ignores aside.
 const strayFilesOf = (worktree) => gitBytes(worktree, ["status", "--porcelain", "--untracked-files=all", "--no-renames", "-z"]).toString("utf8").split("\0").filter(Boolean).map((entry) => entry.slice(3));
-// A plan never removes a worktree that holds stray files, but for a member's, which is disposable: they stop `command` while it plans, before any hook fires,
-// naming each such worktree with its files.
+// A plan never removes a worktree that holds stray files, but for a member's, which is disposable: they stop `command`
+// while it plans, before any hook fires, naming each such worktree with its files.
 function refuseStrayRemovals(command, plan) {
   const held = [...plan.removals, ...plan.closing].filter(({ disposable }) => !disposable).map(({ path }) => [path, strayFilesOf(path)]).filter(([, files]) => files.length);
   if (held.length) fail(`${command}: worktrees to remove hold files their branches lack: commit or delete them, then plan again:\n${held.map(([path, files]) => `${path}: ${files.join(", ")}`).join("\n")}`);
