@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
@@ -201,20 +201,33 @@ describe("landing a confirmed draft", () => {
     "the copy emptied": () => { rmSync(DRAFT(), { recursive: true }); mkdirSync(DRAFT()); },
   };
   for (const [what, spoil] of Object.entries(spoils))
-    it(`publishes nothing once the posted draft is no longer what its members confirmed: ${what}; and lands it once it is put back`, () => {
+    it(`publishes nothing once the posted draft is no longer what its members confirmed: ${what}`, () => {
       review();
       converse({ ...COMMIT, "messages/1.md": "open implementation\nFinding 1.\n" });
-      cpSync(DRAFT(), join(root, "../kept"), { recursive: true });
       spoil();
       const before = refs(), round = record().round, out = run("land", abs(PIPELINE), "--role", "reviewer");
       assert.deepEqual([out.status, out.stdout], [1, ""]);
-      assert.match(out.stderr, /reviewer\/1\/drafts\/1 is gone or no longer what the members confirmed/);
+      assert.match(out.stderr, /reviewer\/1\/drafts\/1 is gone or no longer what reviewer-secretary posted: remove .*\/reviewer\/1 and run rp next: this costs the round, its positions included/);
       assert.deepEqual([refs(), record().round], [before, round]);
-      rmSync(DRAFT(), { recursive: true, force: true });
-      cpSync(join(root, "../kept"), DRAFT(), { recursive: true });
-      landRole("reviewer");
+      rmSync(councilFolder("reviewer"), { recursive: true });
+      hold("reviewer", { ...COMMIT, "messages/1.md": "open implementation\nFinding 1.\n" });
       assert.deepEqual(frontier(), ["respond implementation"]);
     });
+
+  it("wakes nobody to answer a draft that is no longer as posted, and holds the round again without its folder", () => {
+    pipeline(0, { councils: COUNCILS });
+    const lines = toMerge("spec-producer"), folder = councilFolder("spec-producer");
+    assert.equal(postDraft(lines, "spec-producer-secretary", SPEC_DRAFT).status, 0);
+    landRole("spec-producer-secretary");
+    writeFileSync(join(folder, "drafts/1", SPEC_FILE), "# Another spec\n");
+    const before = [refs(), record().round, readFileSync(join(folder, "round.json"), "utf8")], out = run("next", abs(PIPELINE), "--apply");
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /drafts\/1 is gone or no longer what spec-producer-secretary posted: remove .*\/spec-producer\/1 and run rp next/);
+    assert.deepEqual([refs(), record().round, readFileSync(join(folder, "round.json"), "utf8")], before);
+    rmSync(folder, { recursive: true });
+    assert.deepEqual(woken(apply()), ["spec-producer-a", "spec-producer-b"]);
+    assert.equal(hold("spec-producer", SPEC_DRAFT), "hook phase-completed 1\n");
+  });
 
   it("publishes no response that changes nothing in place of a draft that is gone, and holds the round again without its folder", () => {
     pipeline(1, { councils: COUNCILS });
@@ -222,7 +235,7 @@ describe("landing a confirmed draft", () => {
     commitAll("a constraint");
     converse(SPEC_DRAFT);
     rmSync(join(councilFolder("spec-producer"), "drafts/1"), { recursive: true });
-    assert.equal(run("land", abs(PIPELINE), "--role", "spec-producer").status, 1);
+    assert.match(run("land", abs(PIPELINE), "--role", "spec-producer").stderr, /drafts\/1 is gone or no longer what spec-producer-secretary posted/);
     assert.deepEqual(frontier(), ["respond spec"]);
     rmSync(councilFolder("spec-producer"), { recursive: true });
     hold("spec-producer", SPEC_DRAFT);

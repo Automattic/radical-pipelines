@@ -101,7 +101,7 @@ const messages = (count) => Array.from({ length: count }, (_, i) => { const path
 
 describe("what comes next in a round", () => {
   // Each case: the steps so far, and the next plan, from the round's folder.
-  const land = (n) => (folder) => ({ action: "land", draft: join(folder, "drafts", String(n)), digest: digestOf(join(folder, "drafts", String(n))) });
+  const land = (n) => (folder) => ({ action: "land", draft: join(folder, "drafts", String(n)) });
   const drafts8 = () => ({ action: "stalled", reason: "eight drafts without agreement" });
   const to = (...args) => (folder) => wake(folder, ...args);
   const cases = {
@@ -268,6 +268,22 @@ describe("opening and applying", () => {
     }
   });
 
+  it("opens no response to a draft whose copy is gone or no longer as posted, nor wakes anyone for it, writing nothing", () => {
+    const over = (folder) => new RegExp(`^${folder}/drafts/1 is gone or no longer what spec-producer-secretary posted: remove ${folder} and run rp next: this costs the round`);
+    // Each case: the steps, and the plan to apply: a first response, one with an answer in, and a later one.
+    for (const [i, steps] of [[POSITIONS, MERGED], [POSITIONS, MERGED, ["Respond", { a: null }]], [POSITIONS, ["Merge", "open"], ["Respond", OBJECTION]]].entries()) {
+      const folder = round(steps, { n: i + 1 }), copy = join(folder, "drafts/1"), planned = next(folder), stops = () => {
+        const before = snapshot(folder);
+        assert.throws(() => applyStep(folder, planned), (error) => error instanceof RpError && over(folder).test(error.message));
+        assert.deepEqual(snapshot(folder), before);
+      };
+      writeFileSync(join(copy, "commit.md"), "Changed\n");
+      stops();
+      rmSync(copy, { recursive: true });
+      stops();
+    }
+  });
+
   it("wakes in an open step only the seats that have not answered, keeping the other marks and the counts", () => {
     const folder = round([["Position", { a: "Position of a." }, { woken: seats("a"), unanswered: { [`${SPEC}-b`]: 1 } }]]);
     applyStep(folder, next(folder));
@@ -408,6 +424,18 @@ describe("answers", () => {
       const at = steps.length + 1, folder = round([...steps, ["Respond", { a: given }]], { n: i + 1 });
       for (const run of [post, confirm, redraft]) await refused(folder, new RegExp(`: step ${at} takes one answer, and yours ${does}\\. This command recorded nothing\nend your turn$`), () => run(folder, a, at));
     }
+  });
+
+  it("confirms no draft whose copy is gone or no longer as posted, writing nothing", async () => {
+    const folder = talk(), [a] = seats("a"), copy = join(folder, "drafts/1"), spec = join(copy, "files/1-spec/spec.md");
+    const changed = () => refused(folder, /council confirm: .*\/drafts\/1 is gone or no longer what spec-producer-secretary posted\nreport it as a blocker, and stop$/, () => confirm(folder, a, 3));
+    writeFileSync(spec, "# Another\n");
+    await changed();
+    rmSync(copy, { recursive: true });
+    await changed();
+    put(join(copy, "commit.md"), "Write the spec\n");
+    put(spec, "# Spec\n");
+    assert.deepEqual(await confirm(folder, a, 3), { stdout: "step 3 answered: end your turn\n" });
   });
 
   it("is refused, writing nothing, when the seat has nothing to answer or answers it wrongly", async () => {
@@ -704,6 +732,7 @@ describe("checks that run once", () => {
       outcome(record, "passed");
       round([...first, objected, agreed, ["Revise", "Draft.", { files }]]);
       change();
+      put(join(folder, "answers/5", `${SPEC}-secretary`), `post ${digestOf(join(folder, "drafts/2"))}\nDraft.\n`);
       assert.deepEqual(apply(folder), { assigned: true, checks: [same ? check(folder, 1, true) : check(folder, 2)] }, what);
     }
   });

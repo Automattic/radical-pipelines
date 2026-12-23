@@ -346,7 +346,7 @@ A member's worktree is created only where nothing is: anything at its path stops
 The turn of a council of several members is a **round** (`../reference/run/state.md` § Councils), kept in its **council folder**, `<worktree folder root>/.council/<pipeline branch>/<council's role>/<n>/`, `<n>` counting the council's rounds from 1. The header of `council.mjs` is the grammar of that folder and the rules of a round's steps.
 
 - **Opening** a round places all its seats, its secretary's included, and writes `round.json` with the round's **commit**, the pipeline tip or in a review the review head; the members; and the frontier line it answers. The turn record then names the folder: that alone makes the round open. Every assignment of the round is written from the pipeline at the tip it opened on, so an input that arrives later is in none of them, and under `config.json` as it stands, but for a check already answered for (§ Checks that run once).
-- **A step** wakes each of its seats that has not answered it. Applying it writes `thread.md` whole, from the answers of the finished steps.
+- **A step** wakes each of its seats that has not answered it. Applying it writes `thread.md` whole, from the answers of the finished steps. Neither a Respond step nor `land` goes on when the posted copy of the draft is gone or no longer gives its digest (§ `council`): both stop. The way on is to remove the round's council folder and run `next`: it costs the round, its positions included, and the council holds it again.
 - **Over.** A round is over when its council folder is missing, or when the configured members, in order, are no longer its own; the plan then opens another from the frontier. `land` and `start` end one too.
 - **Stalled.** `stalled <council's role> <council folder>: <reason>` gives as its reason `<seat> ended three turns without answering`, or `eight drafts without agreement`, once the first Respond step on the eighth draft does not confirm it. `start --apply` continues it: the seat is asked again, or the round is over.
 
@@ -426,7 +426,7 @@ node rp.mjs council redraft <council folder> --role <seat> --step <n>
 
 - `post` answers with a message: the bytes of the file `--body` names, or of standard input for `-`. The secretary's also freezes the draft: it copies `draft/` and `map.md`, following links, to `drafts/<n>/`, which the members read and `land` publishes, and records a digest of the copy: every path, content, and mode.
 - `--open` is the secretary's, for a draft that still holds an open block. A draft posted without it is refused when it cannot be published (§ Publication): `post` builds the publication as `land` would, moving no branch.
-- `confirm` is a member's, in the first Respond step on a draft posted without `--open`: the draft is published as it is once every member has confirmed it. In a spec or design doc council, it is refused to the first member while a check of that step has not passed (§ Checks that run once).
+- `confirm` is a member's, in the first Respond step on a draft posted without `--open`: the draft is published as it is once every member has confirmed it. It is refused when the copy the members read is no longer as posted, and in a spec or design doc council, for the first member, while a check of that step has not passed (§ Checks that run once).
 - `redraft` is a member's, in any other Respond step: the thread holds every change it wants, and it asks for the next draft.
 
 A command is refused, writing nothing and saying what to do instead, when its step is over or not open yet, when a draft is posted without `--open` after its round is over, when the seat has no turn in it, when a member uses `--open` or the secretary `confirm` or `redraft`, when `confirm` or `redraft` does not fit the step, or when the message is empty. A second answer to a step is refused too, saying what the first one does.
@@ -447,7 +447,7 @@ A draft with neither files nor messages is published only in a round that answer
 
 `land` publishes the confirmed draft from commits alone: the files in one commit, when they change something, and then the messages in another, both with the draft's commit message. Each message is headed by the files' commit, or by the round's commit when there is none, and `<this-commit>` in its body stands for the same one. A reviewer's threads are numbered as its review head shows them. The result lands as § `land` says, from **Validate** on, as a turn whose turn commit is the round's commit. The turn record names the landing before the pipeline branch moves, so a `land` interrupted after that is finished by running it again, publishing nothing twice; the round then ends.
 
-`land` stops, publishing nothing, when the posted copy is gone or no longer gives its digest. It makes these commits with `git commit-tree`, so no commit hook runs on them and none is signed.
+`land` makes these commits with `git commit-tree`, so no commit hook runs on them and none is signed.
 
 When the artifact, its supporting folder, or a thread the draft writes in, with its folder, differs between the tip the round opened on and the pipeline branch, `land` prints `superseded <council's role> <path>` for each, with paths from the pipeline folder, publishes nothing, and ends the round.
 

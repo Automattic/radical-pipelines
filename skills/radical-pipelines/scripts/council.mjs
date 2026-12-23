@@ -49,7 +49,8 @@
 //   map.md                the secretary's merge map.
 //   drafts/<n>/           council post, from the secretary: `draft/`'s contents and `map.md` as the post found them, links
 //                         followed. `<n>` counts the secretary's posts of the round, from 1. The members read this copy
-//                         and rp.mjs publishes it, while it gives the digest its post recorded.
+//                         and rp.mjs publishes it. Nobody is given it, confirms it, or publishes it unless it gives the
+//                         digest its post recorded (§ requirePosted).
 //   checks/<n>/           the record of one run of a guardrail that runs once. `<n>` counts the round's records, from 1.
 //     check.json            applyStep. A JSON object: `guardrail`, its name; `text`, as the runner is given it; `commit`, the
 //                         round's; and in a producer council `files`, the digest of the draft's `files/` it runs on.
@@ -77,8 +78,7 @@
 //                                                       plan from the frontier
 //       { action: "wake", step, kind, seats, draft }    wake `seats`, those that have not answered step `step`, of kind `kind`;
 //                                                       `draft` is the folder of the last posted draft, null before the first
-//       { action: "land", draft, digest }               every member confirmed the draft at `draft`, which gave `digest` when
-//                                                       it was posted: publish that folder while it gives it
+//       { action: "land", draft }                       every member confirmed the draft at `draft`: publish that folder
 //       { action: "stalled", reason }                   `<seat> ended three turns without answering` or `eight drafts without
 //                                                       agreement`: wake nobody
 //     `rp land --role <council's role>` publishes only on `land`.
@@ -87,6 +87,9 @@
 //   newDraft(folder, step)
 //     How the secretary posted the draft that the Respond step `step`, once applied, is the first to answer: `post`, when
 //     that step can confirm it, or `open`; null for any other step.
+//   requirePosted(folder, round, stop)
+//     Stops, through `stop(reason)`, which throws, when the copy the last post of `round` (§ readRound) made is gone or no
+//     longer gives the digest it recorded, saying what the orchestrator does.
 //   newRoundFolder(rounds)
 //     The path of the council's next round: one past the highest number in `rounds`, which need not exist.
 //   earlierRounds(folder)
@@ -110,7 +113,8 @@
 //   applyStep(folder, next, { guardrails, sameFiles })
 //     Applies any plan of an open round: `next` as firstStep or nextStep gave it, `over` aside. Writes thread.md; on `wake`
 //     also opens the step when it is new, marks `seats` woken, and assigns the runner its checks, before rp.mjs writes the
-//     assignments. Returns { assigned, checks }:
+//     assignments. A Respond step stops on a draft that is no longer as posted (§ requirePosted). Returns
+//     { assigned, checks }:
 //       assigned              whether this is a step that gives the runner checks: a review's Position, or in a producer
 //                             council the first Respond on a draft posted without --open that holds files, when
 //                             `guardrails` holds any
@@ -352,6 +356,16 @@ export const newDraft = (folder, n) => newDraftOf(folder, readRound(folder), n);
 // Whether step `n` confirms the draft when every member does: the first on a draft posted without --open.
 const canConfirm = (folder, round, n) => newDraftOf(folder, round, n) === "post";
 
+// What is wrong with the copy the round's last post made, or null while it gives the digest that post recorded.
+function draftFault(folder, { steps }) {
+  const at = steps.findLastIndex(drafts), [seat] = steps[at].seats, path = postedDraft(folder, steps.filter(drafts).length);
+  return digestOf(path) === answerOf(folder, at + 1, seat).digest ? null : `${path} is gone or no longer what ${seat} posted`;
+}
+export function requirePosted(folder, round, stop = fail) {
+  const fault = draftFault(folder, round);
+  if (fault) stop(`${fault}: remove ${folder} and run rp next: this costs the round, its positions included, and the council holds it again`);
+}
+
 // What comes next in `round`, whoever is configured.
 function stepAfter(folder, round) {
   const { role, members, steps } = round, n = steps.length, last = steps.at(-1);
@@ -365,8 +379,8 @@ function stepAfter(folder, round) {
   if (last.kind === "Position") return wake(n + 1, "Merge");
   if (drafts(last)) return wake(n + 1, "Respond");
   // The Respond steps on the last draft.
-  const drafted = steps.findLastIndex(drafts), responds = n - 1 - drafted, talking = answers[n - 1].some((answer) => answer.kind === "post");
-  if (!talking && canConfirm(folder, round, n)) return { action: "land", draft, digest: answers[drafted][0].digest };
+  const responds = n - 1 - steps.findLastIndex(drafts), talking = answers[n - 1].some((answer) => answer.kind === "post");
+  if (!talking && canConfirm(folder, round, n)) return { action: "land", draft };
   if (posted >= MAX_DRAFTS) return { action: "stalled", reason: "eight drafts without agreement" };
   if (talking && responds < MAX_RESPONDS) return wake(n + 1, "Respond");
   return wake(n + 1, responds > 1 && responds < MAX_RESPONDS ? "Revise" : "Settle");
@@ -429,6 +443,7 @@ export function openRound(folder, { role, pipeline, commit, members, frontier })
 
 export function applyStep(folder, next, { guardrails = [], sameFiles } = {}) {
   const round = readRound(folder) ?? fail(`cannot read ${folder}: missing`);
+  if (next.kind === "Respond") requirePosted(folder, round);
   writeWhole(pathsOf(folder).thread, (scratch) => writeFileSync(scratch, threadOf(folder, round)));
   if (next.action !== "wake") return { assigned: false, checks: [] };
   if (next.step > round.steps.length) round.steps.push({ kind: next.kind, seats: next.seats, woken: [], unanswered: {}, checks: [] });
@@ -551,7 +566,8 @@ function agreeingTurnOf(args, command) {
     : wrong(command, "this draft can be confirmed", "in this step, confirm the draft as written or post the changes you want");
 }
 function cmdConfirm(args) {
-  const command = "council confirm", turn = agreeingTurnOf(args, command), { folder, round } = turn;
+  const command = "council confirm", turn = agreeingTurnOf(args, command), { folder, round } = turn, fault = draftFault(folder, round);
+  if (fault) wrong(command, fault, "report it as a blocker, and stop");
   requireChecks(turn, command, ["passed"], `in the pipeline folder of your worktree, replace the artifact and its supporting folder with a copy of what ${join(postedDraft(folder, round.steps.filter(drafts).length), "files")} holds, then run`);
   record(turn, command, "confirm");
 }

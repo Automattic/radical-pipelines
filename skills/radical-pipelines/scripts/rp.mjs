@@ -11,8 +11,8 @@ import process from "node:process";
 
 // The conversation of a council of several members, in its council folder (council.mjs).
 import {
-  COUNCIL_COMMANDS, COUNCIL_ROLES, MEMBER_ID, RpError, SECRETARY, applyStep, continueRound, digestOf, earlierRounds, endTurn, fail, firstStep, isHash, isObject, misuse, modeOf, newDraft, newRoundFolder, nextStep,
-  openRound, pathsOf, readRound, roleNameOf, rosterOf, runnerOf, wrong,
+  COUNCIL_COMMANDS, COUNCIL_ROLES, MEMBER_ID, RpError, SECRETARY, applyStep, continueRound, earlierRounds, endTurn, fail, firstStep, isHash, isObject, misuse, modeOf, newDraft, newRoundFolder, nextStep,
+  openRound, pathsOf, readRound, requirePosted, roleNameOf, rosterOf, runnerOf, wrong,
 } from "./council.mjs";
 
 // A malformed pipeline file: the frontier names it and nothing is computed from it.
@@ -2144,12 +2144,11 @@ async function landRound(ctx, role) {
   const next = open?.role === role.name ? nextStep(open.folder, idsOf(config, role.profile)) : null;
   if (next?.action !== "land") fail(`land: no draft of ${role.name} is confirmed: run rp next, which plans what comes next`);
   applyStep(open.folder, next);
-  const { commit, members, frontier: entry } = readRound(open.folder);
+  const round = readRound(open.folder), { commit, members, frontier: entry } = round;
   const finish = (landed, changed) => finishLanding(ctx, landed, { round: true, ...(bringsReview(changed) ? { reviewers: members } : {}) });
   if (open.landing && commitOf(root, open.landing) && isAncestor(root, open.landing, tip)) return finish(open.landing, changedFiles(root, folder, open.tip, open.landing));
 
-  if (digestOf(next.draft) !== next.digest)
-    fail(`land: ${next.draft} is gone or no longer what the members confirmed: put back what ${roleNameOf(role.name, SECRETARY)} posted there, or remove ${open.folder}, and run rp next: without that folder the council holds the round again`);
+  requirePosted(open.folder, round, (reason) => fail(`land: ${reason}`));
   const artifact = artifactOf(role), draft = draftOf(role, next.draft, entry);
   // Of the files it writes, and of the threads with the folders their evidence goes in, those that differ since.
   const changedSinceOpen = (files, threads) => [...files, ...threads.flatMap((thread) => [thread, threadFolderOf(thread)])]
