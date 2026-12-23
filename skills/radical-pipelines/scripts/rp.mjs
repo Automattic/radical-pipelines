@@ -1689,7 +1689,7 @@ async function planOf(ctx) {
   if (open) {
     plan.entries = [open.frontier];
     if (open.next.action === "land") return { ...plan, round: open, land: [open.role.name] };
-    if (open.next.action === "stalled") return { ...plan, round: open, stalled: `${open.role.name}: ${open.next.reason}` };
+    if (open.next.action === "stalled") return { ...plan, round: open, stalled: `${open.role.name} ${open.folder}: ${open.next.reason}` };
   }
 
   // A role's seat, for `name`, who sits in it: the pipeline worktree; or for the review its worktree on the review branch,

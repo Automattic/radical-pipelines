@@ -175,7 +175,7 @@ describe("a round under way", () => {
       for (const _ of [1, 2]) assert.equal(landRole("spec-producer-b"), "");
     }
     const record = readFileSync(turnRecord(), "utf8");
-    assert.deepEqual(apply(), ["frontier produce spec", "stalled spec-producer: spec-producer-b ended three turns without answering"]);
+    assert.deepEqual(apply(), ["frontier produce spec", `stalled spec-producer ${councilFolder("spec-producer")}: spec-producer-b ended three turns without answering`]);
     assert.equal(readFileSync(turnRecord(), "utf8"), record);
     writeFileSync(join(root, "../config.json"), read("config.json"));
     assert.equal(run("start", abs(PIPELINE), "--branch", "demo", "--config", join(root, "../config.json"), "--apply").status, 0);
@@ -186,7 +186,7 @@ describe("a round under way", () => {
   it("stalled after eight drafts, ends at rp start, and the next plan opens another that names it", () => {
     pipeline(0, { councils: COUNCILS });
     const lines = converse(SPEC_DRAFT, (seat, step) => step > 1 && seat === "spec-producer-a" && step % 3 === 0 ? "An objection.\n" : undefined);
-    assert.deepEqual(lines, ["frontier produce spec", "stalled spec-producer: eight drafts without agreement"]);
+    assert.deepEqual(lines, ["frontier produce spec", `stalled spec-producer ${councilFolder("spec-producer")}: eight drafts without agreement`]);
     writeFileSync(join(root, "../config.json"), read("config.json"));
     assert.equal(run("start", abs(PIPELINE), "--branch", "demo", "--config", join(root, "../config.json"), "--apply").status, 0);
     const next = apply();
