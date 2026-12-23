@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { symlinkSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { INTENT, NOTES, P, PIPELINE, REVIEW, SPEC, abs, approve, check, commitAll, configure, lane, land, pipeline, remove, rp, run, thread, useRepo, write } from "./fixture.mjs";
+import { DESIGN, INTENT, P, PIPELINE, REVIEW, SPEC, abs, approve, check, commitAll, frontier, pipeline, remove, rp, run, thread, useRepo, write } from "./fixture.mjs";
 
 const SPEC_CERTIFICATION = `certification/${SPEC}.json`;
-const APPROVAL_CERTIFICATION = `certification/threads/1-reviewer-default-implementer-implementation.md.json`;
+const APPROVAL_CERTIFICATION = `certification/threads/1-reviewer-implementer-implementation.md.json`;
 const certify = (rel, data) => write(rel, typeof data === "string" ? data : JSON.stringify(data));
 const PIN = `${INTENT}@0123456789ab`;
 const HASH = "1".repeat(40);
@@ -68,23 +68,21 @@ describe("a certification that cannot be read stops the command", () => {
 describe("a certification no present file needs", () => {
   useRepo();
 
-  it("is not read: a dropped lane's, left without its candidate, changes no state", () => {
-    const lanes = [lane("spec-producer", "a"), lane("spec-producer", "b")];
-    pipeline(0, { lanes });
-    for (const id of ["a", "b"]) { write(`1-spec/lanes/${id}/spec.md`, `# ${id}\n`); land(`1-spec/lanes/${id}/spec.md`); }
-    configure({ lanes: [lanes[0]] });
-    remove("1-spec/lanes/b");
-    commitAll("drop lane b");
+  it("is not read for an artifact the pipeline lacks, or at a path that certifies none: each changes no state", () => {
+    pipeline(1);
+    write("1-spec/lanes/b/spec.md", "# A file that is no pipeline file\n");
+    commitAll("a file left behind");
     const before = rp("check", abs(PIPELINE));
+    certify(`certification/${DESIGN}.json`, "{ malformed");
     certify("certification/1-spec/lanes/b/spec.md.json", "{ malformed");
     assert.equal(rp("check", abs(PIPELINE)), before);
-    assert.deepEqual(check().frontier, [{ action: "consolidate", target: "spec", threads: [] }]);
+    assert.deepEqual(frontier(), ["produce design-doc"]);
   });
 
   it("is not read for a review thread that is no approval", () => {
     pipeline(3);
-    thread(REVIEW());
+    thread(REVIEW);
     certify(APPROVAL_CERTIFICATION, "{ malformed");
-    assert.deepEqual(check().frontier, [{ action: "respond", target: "implementation", threads: ["threads/1-reviewer-default-implementer-implementation.md"] }]);
+    assert.deepEqual(check().frontier, [{ action: "respond", target: "implementation", threads: ["threads/1-reviewer-implementer-implementation.md"] }]);
   });
 });
