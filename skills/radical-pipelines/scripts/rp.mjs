@@ -1248,14 +1248,27 @@ function turnOf(state, entries, role) {
 }
 
 // The review council's later turn on its review thread, `open` or an approval: the thread, the commit whose code it last
-// reviewed, an approval's approved commit or else the one the reviewer's last message names, and whether the thread's
-// certification pins the inputs it read. Null on a first turn: the council has no review thread, withdrew it, or the
-// clone lacks the commit its approval last reviewed.
+// reviewed, an approval's approved commit or else the one the reviewer's last message names, null when the clone lacks
+// it, and whether the thread's certification pins the inputs it read. Null on a first turn: the council has no review
+// thread, withdrew it, or the clone lacks the commit its approval last reviewed.
 function laterTurnOf(root, state) {
   const latest = reviewOf(state);
   if (!latest || latest.status === "withdrawn") return null;
-  const last = latest.approvedCommit ?? latest.messages.findLast((message) => message.author === latest.opener).commit;
-  return isApproval(latest) && !commitOf(root, last) ? null : { thread: latest.path, last, certified: Boolean(latest.approvedCommit) };
+  const last = commitOf(root, latest.approvedCommit ?? latest.messages.findLast((message) => message.author === latest.opener).commit);
+  return isApproval(latest) && !last ? null : { thread: latest.path, last, certified: Boolean(latest.approvedCommit) };
+}
+// What the reviewer reads on its later turn `later` at the turn commit `tip`: its `diff`, outside the pipelines folder
+// root, and the template values that say what the diff is. What the council has not reviewed: the turn commit against the
+// commit it last reviewed merged with the merge-base, as an approval's freshness is judged (§ codeChanged), so a
+// conflict's markers give way to its resolution; the paths that conflict are code that changed, whatever the diff shows of
+// them. Without that commit in the clone, the whole change, from the review base.
+function changeOf({ root, folder, pipelinesRoot, state }, turn, later, tip, reviewBase, mergeBase) {
+  const whole = !later.last, { tree, conflicts } = whole ? { tree: reviewBase, conflicts: [] } : mergedWithBase(root, later.last, mergeBase, pipelinesRoot);
+  const diff = gitBytes(root, ["diff", "--no-ext-diff", tree, tip, "--", ".", `:(top,exclude,literal)${pipelinesRoot}`]);
+  // The inputs that changed since the council read them: those its approval's certification pins otherwise, or else those
+  // that differ from the commit its last message names.
+  const inputs = () => later.certified ? turn.changed : [...changedFiles(root, folder, later.last, tip)].filter((path) => path === INTENT || state.docs.get(path)?.kind === "later").sort();
+  return { diff, changed: whole ? [] : inputs(), values: { "code-changed": diff.length > 0 || conflicts.length > 0, conflicts, "whole-change": whole, "new-member": false } };
 }
 
 // The commit a changed input names: the latest commit of the role's branch at its turn commit `tip` at which the input
@@ -1273,7 +1286,7 @@ function changedSince(root, folder, tip, input, pinned) {
 // `tip` is the turn commit, and `reviewHead` a reviewer's review head. Everything is read and checked before anything is
 // returned.
 function assignmentOf(ctx, wake, tip, reviewHead) {
-  const { root, folder, pipelinesRoot, state } = ctx, { config } = state;
+  const { root, folder, state } = ctx, { config } = state;
   const { role, member, turn, worktree, branch, gitDir } = wake;
   const at = (path) => join(worktree, folder, path);
 
@@ -1328,17 +1341,9 @@ function assignmentOf(ctx, wake, tip, reviewHead) {
     templateName = repair ? "reviewer-repair" : later ? "reviewer-later" : "reviewer-first";
     if (later) {
       const diff = join(gitDir, "rp", "reviewer.diff");
-      const from = requireCommit(root, later.last, `the commit ${role.name} last reviewed`);
-      // What the council has not reviewed: the turn commit against the commit it last reviewed merged with the merge-base, as
-      // an approval's freshness is judged (§ codeChanged), so a conflict's markers give way to its resolution. The paths
-      // that conflict are code that changed, whatever the diff shows of them.
-      const { tree, conflicts } = mergedWithBase(root, from, facts["merge-base"], pipelinesRoot);
-      const changes = gitBytes(root, ["diff", "--no-ext-diff", tree, tip, "--", ".", `:(top,exclude,literal)${pipelinesRoot}`]);
-      files.push([diff, changes]);
-      // The inputs that changed since the council read them: those its approval's certification pins otherwise, or else
-      // those that differ from the commit its reviewer's last message names.
-      const changed = later.certified ? turn.changed : [...changedFiles(root, folder, from, tip)].filter((path) => path === INTENT || state.docs.get(path)?.kind === "later").sort();
-      Object.assign(values, { thread: at(later.thread), "thread-arg": shellWord(at(later.thread)), diff, "code-changed": changes.length > 0 || conflicts.length > 0, conflicts, "changed-inputs": changed.map(at), "whole-change": false, "new-member": false });
+      const change = changeOf(ctx, turn, later, tip, values["review-base"], facts["merge-base"]);
+      files.push([diff, change.diff]);
+      Object.assign(values, { thread: at(later.thread), "thread-arg": shellWord(at(later.thread)), diff, "changed-inputs": change.changed.map(at), ...change.values });
     }
   }
   const templatePath = join(TEMPLATES, `${templateName}.md`);
