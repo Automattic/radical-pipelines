@@ -18,18 +18,20 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 
 const V4 = fileURLToPath(new URL("v4", import.meta.url)), SKILL = fileURLToPath(new URL("../../../skills/radical-pipelines", import.meta.url));
 
-// Each replacement in v4's `rp.mjs`: the text, what replaces it, and the number of places it is in.
-const REPLACEMENTS = [
+// Each replacement in v4's `rp.mjs`, for a review council whose one member is `id`: the text, what replaces it, and the
+// number of places it is in.
+const REPLACEMENTS = (id) => [
   // The review council is `reviewer`, on `<pipeline branch>-review`.
   ["const match = role.match(/^(spec-producer|design-doc-producer|reviewer)-([a-z0-9][a-z0-9-]*)$/);",
-    'if (role === "reviewer") return { profile: role, lane: "default" };\n  const match = role.match(/^(spec-producer|design-doc-producer)-([a-z0-9][a-z0-9-]*)$/);', 1],
+    `if (role === "reviewer") return { profile: role, lane: "${id}" };\n` + '  const match = role.match(/^(spec-producer|design-doc-producer)-([a-z0-9][a-z0-9-]*)$/);', 1],
   ["-reviewer-${laneId}-(implementer", "-reviewer-(implementer", 1],
   ['`${pipelineBranch}-${phase ? phase.name : "review"}-${laneId}`', "phase ? `${pipelineBranch}-${phase.name}-${laneId}` : `${pipelineBranch}-review`", 1],
   ["const roleOf = (profile, laneId) => `${profile}-${laneId}`;", 'const roleOf = (profile, laneId) => profile === "reviewer" ? profile : `${profile}-${laneId}`;', 1],
   ["name: lane ? `${profile}-${lane}` : profile, profile, lane }", 'name: lane && profile !== "reviewer" ? `${profile}-${lane}` : profile, profile, lane }', 1],
   ["`review lane ${parseRole(subject.opener).lane} approval`", '"review approval"', 1],
-  // `reviewer-default` still names its one member's models.
-  ["...rolesOf(config).map((role) => role.name)", '...rolesOf(config).map((role) => role.name), "reviewer-default"', 1],
+  // `reviewer-<id>` still names its one member's models, and `secretary` those of every council's secretary.
+  ["...rolesOf(config).map((role) => role.name)", '...rolesOf(config).map((role) => role.profile === "reviewer" ? `reviewer-${role.lane}` : role.name), "secretary"', 1],
+  ["names no profile and no lane the run has", "names no profile and no member the run has", 1],
   ["config.models[role.name]?.[key]", 'config.models[role.profile === "reviewer" ? `reviewer-${role.lane}` : role.name]?.[key]', 1],
   ["hook before-landing-lane ", "hook before-landing-review ", 1],
   ["hook after-landing-lane ", "hook after-landing-review ", 1],
@@ -54,16 +56,16 @@ const REPLACEMENTS = [
 // What a script writes by the names each version gives it: the reviewer's role, the placeholder of a member's id, and the
 // configuration of the one member of a council, under its id.
 const V5 = { reviewer: "reviewer", member: "{member}", council: (profile, id, member) => ({ councils: { [profile]: [{ id, ...member }] } }) };
-const NAMES = {
-  v4: { reviewer: "reviewer-default", member: "{lane}", council: (profile, id, member) => ({ lanes: { [profile]: { [id]: member } } }) },
+const NAMES = (id) => ({
+  v4: { reviewer: `reviewer-${id}`, member: "{lane}", council: (profile, id, member) => ({ lanes: { [profile]: { [id]: member } } }) },
   replaced: V5, current: V5,
-};
-// v4's record with its names as the replacements leave them.
-const renamed = (text) => [
-  [/reviewer-default/g, "reviewer"], [/-review-default/g, "-review"], [/^(frontier review|review) default/gm, "$1"], [/review lane default approval/g, "review approval"],
-  [/^(hook (?:before|after)-landing)-lane /gm, "$1-review "], [/^wake reviewer lane default\n/gm, ""], [/`\{lane\}`/g, "`{member}`"], [/artifact or candidate and/g, "artifact and"],
-  [/^  "reviews": \[\n    \{\n      "lane": "default",\n([^]*?)\n    \}\n  \]/gm, (_, review) => `  "review": {\n${review.replace(/^  /gm, "")}\n  }`],
-  [/^      "lane": "default",\n/gm, ""], [/,\n      "lanes": \[\]/g, ""],
+});
+// v4's record with its names as the replacements leave them, the keys `models` takes aside.
+const renamed = (text, id) => [
+  [new RegExp(`(?<!, reviewer, )reviewer-${id}`, "g"), "reviewer"], [new RegExp(`-review-${id}`, "g"), "-review"], [new RegExp(`^(frontier review|review) ${id}`, "gm"), "$1"], [new RegExp(`review lane ${id} approval`, "g"), "review approval"],
+  [/^(hook (?:before|after)-landing)-lane /gm, "$1-review "], [new RegExp(`^wake reviewer lane ${id}\\n`, "gm"), ""], [/`\{lane\}`/g, "`{member}`"], [/artifact or candidate and/g, "artifact and"],
+  [new RegExp(`^  "reviews": \\[\\n    \\{\\n      "lane": "${id}",\\n([^]*?)\\n    \\}\\n  \\]`, "gm"), (_, review) => `  "review": {\n${review.replace(/^  /gm, "")}\n  }`],
+  [new RegExp(`^      "lane": "${id}",\\n`, "gm"), ""], [/,\n      "lanes": \[\]/g, ""], [/(names no profile and no )lane( the run has: .*)/g, "$1member$2, secretary"],
 ].reduce((result, [pattern, replacement]) => result.replace(pattern, replacement), text);
 
 // --- a scripted pipeline --------------------------------------------------------
@@ -347,7 +349,8 @@ const SCENARIOS = {
     ]) run.thread(dir, role, subcommand, options, body);
     run.rp(["land", run.folder, "--role", "spec-producer"]);
     run.rp(["next", run.folder, "--role", "implementer"]);
-    run.rp(["validate", run.folder, "--role", "implementer", "--file", join(run.folder, NOTES)]);
+    for (const file of [NOTES, SPEC]) run.rp(["validate", run.folder, "--role", "implementer", "--file", join(run.folder, file)]);
+    run.start({ models: { "reviewer-other": { model: "large" } } });
     run.refs();
     // Work that never landed keeps its branch when the pipeline closes.
     run.step((role, at) => run.answer(role, at));
@@ -377,15 +380,35 @@ const SCENARIOS = {
     run.step((role, dir) => run.approve(role, dir));
     run.close();
   },
+  // It ends before an approval, whose certification names the member that gave it.
+  "an open review by a reviewer with a name, continued where nothing records who gave it": (run) => {
+    const council = run.names.council("reviewer", "opus", { brief: `Look closer, ${run.names.member}.` }), data = { ...council, models: { reviewer: { model: "large" }, "reviewer-opus": { "subagent-model": "small" } } };
+    run.start({ ...council, models: { "reviewer-default": { model: "large" } } });
+    run.through(3, data);
+    run.code("src/untouched.js", "export const u = 1;\n");
+    run.commit("more code");
+    run.step((role, dir) => run.findings(role, dir), { again: true });
+    run.step((role, dir) => { run.code("src/app.js", "export const a = 3;\n", dir); run.commit("the fix", dir); run.answer(role, dir); });
+    // Closing removes the turn record, as another clone lacks it.
+    run.close();
+    run.start(data);
+    run.step((role, dir) => run.answer(role, dir), { again: true });
+    run.step((role, dir) => run.answer(role, dir));
+    run.step((role, dir) => run.answer(role, dir));
+    run.close();
+  },
 };
+
+// The id of the one member of a scenario's review council, where it is not `default`.
+const REVIEWERS = { "an open review by a reviewer with a name, continued where nothing records who gave it": "opus" };
 
 // --- the comparison -------------------------------------------------------------
 
 // Runs a scenario through each version, one after another at the same path: what each prints and leaves, as lines.
 function record(name) {
-  const temporary = realpathSync(mkdtempSync(join(tmpdir(), "rp-equivalence-"))), at = join(temporary, "run");
+  const temporary = realpathSync(mkdtempSync(join(tmpdir(), "rp-equivalence-"))), at = join(temporary, "run"), id = REVIEWERS[name] ?? "default";
   try {
-    return Object.fromEntries(Object.entries({ v4: [V4, []], replaced: [V4, REPLACEMENTS], current: [SKILL, []] }).map(([version, [source, replacements]]) => {
+    return Object.fromEntries(Object.entries({ v4: [V4, []], replaced: [V4, REPLACEMENTS(id)], current: [SKILL, []] }).map(([version, [source, replacements]]) => {
       rmSync(at, { recursive: true, force: true });
       for (const folder of ["scripts", "templates"]) cpSync(join(source, folder), join(at, "skill", folder), { recursive: true });
       for (const [text, replacement, count] of replacements) {
@@ -393,7 +416,7 @@ function record(name) {
         assert.equal(contents.split(text).length - 1, count, `the places of ${JSON.stringify(text)}`);
         writeFileSync(path, contents.replaceAll(text, () => replacement));
       }
-      const run = new Run(at, NAMES[version]);
+      const run = new Run(at, NAMES(id)[version]);
       SCENARIOS[name](run);
       return [version, run.log.join("\n")];
     }));
@@ -415,7 +438,7 @@ if (isMainThread)
       it(name, async () => {
         const { v4, replaced, current } = await new Promise((done, failed) => new Worker(new URL(import.meta.url), { workerData: name }).once("message", done).once("error", failed));
         assert.ok(v4.match(/^exit 0$/gm).length > 10);
-        assert.deepEqual(differenceOf(renamed(withoutHashes(v4)), withoutHashes(replaced)), null, "a replacement changes more than names");
+        assert.deepEqual(differenceOf(renamed(withoutHashes(v4), REVIEWERS[name] ?? "default"), withoutHashes(replaced)), null, "a replacement changes more than names");
         assert.deepEqual(differenceOf(replaced, current), null);
       });
   });
