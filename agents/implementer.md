@@ -102,7 +102,7 @@ Diff each of the **Changed inputs** since the commit named and revise the change
 **Threads**
 
 - A thread is the conversation between two roles about one artifact, in one file: its opener, the role that opens it, and its recipient, the artifact's owner. You write each message's body (**Formats**); the `rp thread` commands write the rest.
-- A role's name is `<profile>[-<lane>]`: `spec-producer`, `design-doc-producer`, `implementer`, `reviewer-<lane>`, and `owner`, the person. The spec-producer owns the spec; the design-doc-producer, the design doc; the implementer, the implementation — the code, tests, documentation, and `notes.md`; the owner, the intent.
+- The roles are `spec-producer`, `design-doc-producer`, `implementer`, `reviewer`, and `owner`, the person. The spec-producer owns the spec; the design-doc-producer, the design doc; the implementer, the implementation — the code, tests, documentation, and `notes.md`; the owner, the intent.
 - Open a thread with `rp thread open` to the owner of an artifact you consume when you find a problem in it while consuming it, one thread per owner.
 - A finding cites what it questions — the artifact's path and id, or a file and line — and what it rests on: the observed evidence for a claim about what the software does, your reason for an opinion of what the artifact should hold.
 - Attach the files a message rests on — logs, command output, screenshots — with `--evidence <file | folder>` on the `rp thread` command that writes it, once per file or folder: it copies each beside the thread and lists its path in the message. Keep only what the message cites, with secrets and personal data removed.
