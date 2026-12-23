@@ -1,0 +1,272 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+
+import {
+  INTENT, P, PIPELINE, SPEC, TO_OWNER, TO_SPEC,
+  abs, apply, commitAll, conventions, frontier, git, landRole, later, pipeline, root, run, thread, turnRecord, useRepo, wakeOf, worktreeAt, write, writeFile,
+} from "./fixture.mjs";
+import { answer, assignmentOf, councilFolder, draftIn, hold, member, postDraft, put, say, woken } from "./seats.mjs";
+
+const TWO = [member("a", { brief: "Look at {member} first." }), member("b")], COUNCILS = { "spec-producer": TWO, "design-doc-producer": TWO, reviewer: TWO };
+const COMMIT = { "commit.md": "The council's result\n" };
+const specDraft = (text = "One.", more = {}) => ({ ...COMMIT, [`files/${SPEC}`]: `# Spec\n\n${text}\n`, ...more });
+const FINDING = { ...COMMIT, "messages/1.md": "open implementation\nFinding 1.\n" };
+const REVIEW_THREAD = "threads/1-reviewer-implementer-implementation.md";
+const once = (profiles, text = "Run `suite {worktree}`.") => ({ guardrails: { suite: { text, profiles, once: true }, prose: { text: "Write plainly.", profiles } } });
+const reviewing = (config = {}) => { writeFile("src/new.js", "export const n = 1;\n"); commitAll("the change"); pipeline(3, { councils: COUNCILS, ...config }); };
+const head = () => git(root, "rev-parse", "HEAD").trim();
+const steps = (folder) => JSON.parse(readFileSync(join(folder, "round.json"), "utf8")).steps;
+const checksOf = (folder) => steps(folder).at(-1).checks ?? [];
+// The runner's record: its first line and the commands.
+const outcome = (record, says) => put(join(record, "outcome.md"), `${says}\n\nsuite\n`);
+const has = (text, ...parts) => { for (const part of parts) assert.ok(text.includes(part), `the assignment lacks ${part}`); };
+const lacks = (text, ...parts) => { for (const part of parts) assert.ok(!text.includes(part), `the assignment holds ${part}`); };
+// Every seat a plan wakes answers, a member with `message(seat)` and the secretary with `draft`, and its turn lands.
+function take(lines, message, draft) {
+  for (const seat of woken(lines)) {
+    const out = seat.endsWith("-secretary") ? postDraft(lines, seat, draft) : answer(lines, seat, message(seat));
+    assert.equal(out.status, 0, out.stderr);
+    landRole(seat);
+  }
+}
+const position = () => "Position.\n", ready = () => "ready";
+
+describe("the assignment of a member of a council", () => {
+  useRepo("origin");
+
+  it("holds its role's request, read in its own worktree, and writes in its own folder", () => {
+    conventions({ resources: { staging: { text: "Use {worktree}.", profiles: ["spec-producer"] } } });
+    pipeline(1, { councils: COUNCILS });
+    write("0-intent/constraint-1.md", later("spec", "New.\n"));
+    const answered = thread({ n: 2, ...TO_OWNER, status: "answered", messages: [["spec-producer", "abc1234"], ["owner", "abc1234"]] });
+    const awaiting = thread({ n: 3, ...TO_SPEC });
+    commitAll("inputs");
+    const lines = apply();
+    for (const id of ["a", "b"]) {
+      const { worktree, member: named, profile } = wakeOf(lines, `spec-producer-${id}`), text = assignmentOf(lines, `spec-producer-${id}`), own = join(councilFolder("spec-producer"), "members", id);
+      assert.deepEqual([worktree, named, profile], [worktreeAt(`demo-spec-${id}`), id, "spec-producer"]);
+      has(text, ...[INTENT, "0-intent/constraint-1.md", answered, awaiting, SPEC].map((path) => join(worktree, PIPELINE, path)), join(own, "spec.md"), `Use ${worktree}.`, head(), join(councilFolder("spec-producer"), "thread.md"));
+      assert.equal(text.includes("Look at a first."), id === "a");
+    }
+  });
+
+  it("names each draft as the secretary's post froze it, and the secretary's names every member's folder and where it writes", () => {
+    pipeline(0, { councils: COUNCILS });
+    const folder = councilFolder("spec-producer");
+    take(apply(), position);
+    const merge = apply(), text = assignmentOf(merge, "spec-producer-secretary");
+    has(text, ...["members/a", "members/b", "thread.md", "draft", "map.md"].map((path) => join(folder, path)), SPEC, "1-spec/spec/");
+    assert.deepEqual(wakeOf(merge, "spec-producer-secretary").resources, []);
+    take(merge, null, specDraft());
+    has(assignmentOf(apply(), "spec-producer-b"), join(folder, "drafts/1"));
+  });
+
+  it("gives the secretary the council's role in the texts it carries, and its own name to post with", () => {
+    pipeline(0, { councils: COUNCILS, "commit-format": "End with `({role} {profile} {member})`." });
+    take(apply(), position);
+    const lines = apply(), text = assignmentOf(lines, "spec-producer-secretary");
+    has(text, "End with `(spec-producer spec-producer )`.", "--role spec-producer-secretary --step 2");
+  });
+
+  it("carries each member's and the secretary's own models, its own entry's before its profile's", () => {
+    pipeline(0, { councils: COUNCILS, models: { "spec-producer": { model: "large", "subagent-model": "small" }, "spec-producer-b": { model: "other", "subagent-model": "tiny" }, secretary: { model: "scribe" } } });
+    const lines = apply();
+    assert.deepEqual(["a", "b"].map((id) => wakeOf(lines, `spec-producer-${id}`).model), ["large", "other"]);
+    has(assignmentOf(lines, "spec-producer-a"), "small");
+    has(assignmentOf(lines, "spec-producer-b"), "tiny");
+    take(lines, position);
+    assert.equal(wakeOf(apply(), "spec-producer-secretary").model, "scribe");
+  });
+
+});
+
+describe("the assignments of a council in a repository whose path a shell reads", () => {
+  useRepo("a member's repo");
+
+  it("state commands that run as written, for a member and for the secretary", () => {
+    pipeline(0, { councils: COUNCILS });
+    const folder = councilFolder("spec-producer");
+    // The command of a seat's assignment, `post` or `ready`, run by a shell with `message` as its body.
+    const answerAs = (lines, seat, verb, message) => {
+      const command = assignmentOf(lines, seat).split("\n").find((line) => line.includes(` council ${verb} `)).replace("<file | ->", "-").replace(" [--open]", "");
+      const out = spawnSync("sh", ["-c", command], { encoding: "utf8", input: message });
+      assert.equal(out.status, 0, out.stderr);
+    };
+    let lines = apply();
+    for (const seat of woken(lines)) answerAs(lines, seat, "post", "Position.\n");
+    lines = apply();
+    draftIn(folder, specDraft());
+    answerAs(lines, "spec-producer-secretary", "post", "The draft.\n");
+    lines = apply();
+    for (const seat of woken(lines)) answerAs(lines, seat, "ready", "");
+    assert.ok(apply().includes("land spec-producer"));
+  });
+});
+
+describe("a guardrail that runs once, in a review", () => {
+  useRepo("origin");
+
+  it("is the first member's to run before its position, and the others' to read, and every member applies the others", () => {
+    reviewing(once(["reviewer"]));
+    const lines = apply(), folder = councilFolder("reviewer"), record = join(folder, "checks/1");
+    assert.deepEqual(checksOf(folder), [record]);
+    assert.deepEqual(JSON.parse(readFileSync(join(record, "check.json"), "utf8")), { guardrail: "suite", text: `Run \`suite ${worktreeAt("demo-review-a")}\`.`, commit: git(root, "rev-parse", "demo-review").trim() });
+    has(assignmentOf(lines, "reviewer-a"), `suite — ${record}`, "Write plainly.");
+    has(assignmentOf(lines, "reviewer-b"), `suite — run by a: ${record}`, "Write plainly.");
+    lacks(assignmentOf(lines, "reviewer-b"), `suite — ${record}`);
+  });
+
+  for (const says of ["passed", "failed"])
+    it(`that ${says} is not run again while the files stay the same, a new round included, and is once they change`, () => {
+      reviewing(once(["reviewer"]));
+      const record = join(councilFolder("reviewer"), "checks/1");
+      let lines = apply();
+      outcome(record, says);
+      take(lines, position);
+      hold("reviewer", FINDING);
+      // An answer that changes no file.
+      apply();
+      const reply = say("Finding 1: it stands.\n", "thread", "reply", abs(PIPELINE), "--role", "implementer", "--thread", abs(P(REVIEW_THREAD)), "--body", "-");
+      assert.equal(reply.status, 0, reply.stderr);
+      commitAll("an answer");
+      landRole("implementer");
+      lines = apply();
+      assert.deepEqual(checksOf(councilFolder("reviewer", 2)), [record]);
+      assert.equal(existsSync(join(councilFolder("reviewer", 2), "checks")), false);
+      has(assignmentOf(lines, "reviewer-a"), `suite — ${record}`);
+      has(assignmentOf(lines, "reviewer-b"), `suite — run by a: ${record}`);
+      hold("reviewer", { ...COMMIT, "messages/1.md": `reply ${REVIEW_THREAD.slice("threads/".length, -".md".length)}\nFinding 1 stands.\n` });
+      apply();
+      writeFile("src/new.js", "export const n = 2;\n");
+      const changed = say("Changed.\n", "thread", "reply", abs(PIPELINE), "--role", "implementer", "--thread", abs(P(REVIEW_THREAD)), "--body", "-");
+      assert.equal(changed.status, 0, changed.stderr);
+      commitAll("a change");
+      landRole("implementer");
+      apply();
+      assert.deepEqual(checksOf(councilFolder("reviewer", 3)), [join(councilFolder("reviewer", 3), "checks/1")]);
+    });
+
+  for (const says of ["failed", "blocked"])
+    it(`that ${says} stays for the members to judge: each may answer ready, and an approval lands`, () => {
+      reviewing(once(["reviewer"]));
+      const lines = apply();
+      outcome(join(councilFolder("reviewer"), "checks/1"), says);
+      take(lines, position);
+      hold("reviewer", { ...COMMIT, "messages/1.md": `open implementation\nThe suite: ${says}.\n`, "messages/2.md": "close new approved\n" });
+      assert.deepEqual(frontier(), ["complete"]);
+    });
+
+  it("that could not run is assigned again in the next round", () => {
+    reviewing(once(["reviewer"]));
+    const lines = apply(), record = join(councilFolder("reviewer"), "checks/1");
+    outcome(record, "blocked");
+    take(lines, position);
+    hold("reviewer", FINDING);
+    apply();
+    const reply = say("It stands.\n", "thread", "reply", abs(PIPELINE), "--role", "implementer", "--thread", abs(P(REVIEW_THREAD)), "--body", "-");
+    assert.equal(reply.status, 0, reply.stderr);
+    commitAll("an answer");
+    landRole("implementer");
+    apply();
+    assert.deepEqual(checksOf(councilFolder("reviewer", 2)), [join(councilFolder("reviewer", 2), "checks/1")]);
+  });
+
+  it("is run by the one member as any other, with no record", () => {
+    reviewing({ ...once(["reviewer"]), councils: { reviewer: [member("a")] } });
+    const text = assignmentOf(apply(), "reviewer");
+    has(text, `Run \`suite ${worktreeAt("demo-review")}\`.`);
+    lacks(text, "council post", ".council");
+  });
+});
+
+describe("a guardrail that runs once, in a producer council", () => {
+  useRepo("origin");
+  const folder = () => councilFolder("spec-producer");
+  // The round up to the first Respond step on its first draft, whose plan it returns.
+  function toRespond(draft = specDraft()) {
+    pipeline(0, { councils: COUNCILS, ...once(["spec-producer"]) });
+    const first = apply();
+    assert.deepEqual([checksOf(folder()), existsSync(join(folder(), "checks"))], [[], false]);
+    for (const id of ["a", "b"]) lacks(assignmentOf(first, `spec-producer-${id}`), "suite — ");
+    take(first, position);
+    take(apply(), null, draft);
+    return apply();
+  }
+
+  it("waits for a draft that can be confirmed, is then the first member's, and refuses its ready until the record says passed", () => {
+    const lines = toRespond(), record = join(folder(), "checks/1");
+    assert.deepEqual(JSON.parse(readFileSync(join(record, "check.json"), "utf8")), { guardrail: "suite", text: `Run \`suite ${worktreeAt("demo-spec-a")}\`.`, commit: head(), draft: 1 });
+    has(assignmentOf(lines, "spec-producer-a"), `suite — ${record}`);
+    has(assignmentOf(lines, "spec-producer-b"), `suite — run by a: ${record}`);
+    for (const says of [null, "blocked", "failed"]) {
+      if (says) outcome(record, says);
+      const refused = answer(lines, "spec-producer-a", "ready");
+      assert.equal(refused.status, 1, says);
+      assert.match(refused.stderr, /suite/);
+    }
+    assert.equal(answer(lines, "spec-producer-b", "ready").status, 0);
+    landRole("spec-producer-b");
+    assert.equal(run("land", abs(PIPELINE), "--role", "spec-producer").status, 1);
+    outcome(record, "passed");
+    assert.equal(answer(lines, "spec-producer-a", "ready").status, 0);
+    landRole("spec-producer-a");
+    assert.ok(apply().includes("land spec-producer"));
+    assert.equal(landRole("spec-producer"), "hook phase-completed 1\n");
+  });
+
+  it("that failed moves the draft to a revision without another run and without publication, and the new draft runs it again", () => {
+    let lines = toRespond();
+    const record = join(folder(), "checks/1");
+    outcome(record, "failed");
+    take(lines, (seat) => seat === "spec-producer-a" ? "The suite fails: run.log.\n" : "ready");
+    lines = apply();
+    // The step after the one that gave the check: the runner gets none, and says when it is ready.
+    assert.deepEqual([woken(lines), checksOf(folder())], [["spec-producer-a", "spec-producer-b"], []]);
+    lacks(assignmentOf(lines, "spec-producer-a"), "suite — ");
+    take(lines, ready);
+    lines = apply();
+    assert.deepEqual([woken(lines), existsSync(join(folder(), "checks/2"))], [["spec-producer-secretary"], false]);
+    assert.equal(existsSync(abs(P(SPEC))), false);
+    take(lines, null, specDraft("Two."));
+    apply();
+    assert.deepEqual(checksOf(folder()), [join(folder(), "checks/2")]);
+  });
+
+  it("that failed on the same files, in a round that ended without landing, is not run again and still keeps the draft from being confirmed", () => {
+    toRespond();
+    const record = join(folder(), "checks/1");
+    outcome(record, "failed");
+    const held = JSON.parse(readFileSync(turnRecord(), "utf8"));
+    writeFileSync(turnRecord(), JSON.stringify({ ...held, round: null }));
+    take(apply(), position);
+    take(apply(), null, specDraft());
+    // The second round's first draft holds the first's files, on the same commit.
+    const again = apply();
+    assert.deepEqual(checksOf(councilFolder("spec-producer", 2)), [record]);
+    has(assignmentOf(again, "spec-producer-a"), `suite — ${record}`);
+    assert.equal(answer(again, "spec-producer-a", "ready").status, 1);
+    assert.equal(answer(again, "spec-producer-a", "It fails.\n").status, 0);
+  });
+
+  it("has nothing to run on a draft that holds no file, which can be confirmed", () => {
+    pipeline(1, { councils: COUNCILS, ...once(["spec-producer"]) });
+    thread(TO_SPEC);
+    commitAll("a finding");
+    hold("spec-producer", { ...COMMIT, "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nIt stands.\n" });
+    assert.deepEqual(frontier(), ["produce design-doc"]);
+  });
+
+  it("that passed confirms nothing by itself: a member's objection keeps the draft from landing", () => {
+    let lines = toRespond();
+    outcome(join(folder(), "checks/1"), "passed");
+    take(lines, (seat) => seat === "spec-producer-b" ? "An objection.\n" : "ready");
+    lines = apply();
+    assert.ok(!lines.some((line) => line.startsWith("land ")));
+    const out = run("land", abs(PIPELINE), "--role", "spec-producer");
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /no draft of spec-producer is confirmed/);
+  });
+});
