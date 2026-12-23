@@ -1317,10 +1317,11 @@ function assignmentOf(ctx, wake, tip, reviewHead, step = null) {
   const { role, member, turn, worktree, gitDir } = wake, secretary = wake.profile === SECRETARY;
   const at = (path) => join(worktree, folder, path);
 
-  // The carried texts, expanded for the role.
+  // The carried texts, expanded for the role: a guardrail's as the round keeps it, else as the configuration has it.
   const { facts, keeps, expand } = factsOf(ctx, wake, tip);
+  const guardrails = Object.fromEntries(Object.entries(config.guardrails).map(([name, entry]) => [name, { ...entry, text: step?.applied.texts[name] ?? entry.text }]));
   const carried = {
-    guardrails: carriedOf(config, "guardrails", role.profile, expand("guardrails")),
+    guardrails: carriedOf({ guardrails }, "guardrails", role.profile, expand("guardrails")),
     resources: carriedOf(config, "resources", role.profile, expand("resources")),
     "commit-format": config.commitFormat === null ? "An imperative subject line." : expand("commit-format")(config.commitFormat),
     brief: member?.brief ? expand("brief")(member.brief) : "",
@@ -1885,8 +1886,10 @@ async function applyPlan(ctx, plan) {
   const step = round && { ...round, applied: null };
   if (round) {
     ctx = { ...ctx, state: opened };
-    const runner = plan.wakes.find((wake) => wake.name === roleNameOf(round.role.name, runnerOf(round.members)));
-    const guardrails = runner ? onceOf(config, round.role.profile).map(({ name, text }) => ({ name, text: factsOf(ctx, runner, round.commit).expand("guardrails")(text) })) : [];
+    // The guardrails that run once, as the runner is given them.
+    const { role } = round, id = runnerOf(round.members), name = roleNameOf(role.name, id), { worktree } = readRecord(root, pipelineBranch).turns[name];
+    const { expand } = factsOf(ctx, { name, role, profile: role.profile, member: { id }, worktree, branch: branchOfRole(pipelineBranch, role) }, round.commit);
+    const guardrails = onceOf(config, role.profile).map((each) => ({ ...each, text: expand("guardrails")(each.text) }));
     const own = `${folder}/threads`, sameFiles = (a, b) => Boolean(commitOf(root, a)) && !gitBytes(root, ["diff", "--name-only", a, b, "--", ".", `:(top,exclude,literal)${own}`]).length;
     step.applied = await act(`open the step ${round.next.step} of ${round.folder}`, () => applyStep(round.folder, round.next, { guardrails, sameFiles }));
   }

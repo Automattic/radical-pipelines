@@ -41,7 +41,7 @@ Run them once you would otherwise confirm the draft. First replace the artifact 
 
 {{/once-run}}
 {{#once-read}}
-Rely on the record of the member named once it exists: `outcome.md` holds the outcome, and `check.json` the rule, which stands for this round when this assignment words it differently. Run yourself only the part of one that a claim of yours rests on.
+Rely on the record of the member named once it exists: `outcome.md` holds the outcome. Run yourself only the part of one that a claim of yours rests on.
 {{#position}}
 Your position does not state their outcome. Judge it when you answer the draft.
 {{/position}}

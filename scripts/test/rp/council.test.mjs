@@ -304,7 +304,7 @@ describe("opening and applying", () => {
     for (const [i, steps] of [[POSITIONS, MERGED, ["Respond", AGREED]], [...upToDraft(8, "open"), ["Respond", AGREED]], [POSITIONS, ["Merge", {}, { unanswered: { [`${SPEC}-secretary`]: 3 } }]]].entries()) {
       const folder = round(steps, { n: i + 1 }), before = readFileSync(join(folder, "round.json"), "utf8");
       writeFileSync(pathsOf(folder).thread, "half writ");
-      assert.deepEqual(applyStep(folder, next(folder)), { assigned: false, checks: [] });
+      assert.deepEqual(applyStep(folder, next(folder)), { assigned: false, checks: [], texts: {} });
       const thread = readFileSync(pathsOf(folder).thread, "utf8"), finished = i === 2 ? 1 : steps.length;
       assert.deepEqual(thread.match(/^# Step \d+/gm), Array.from({ length: finished }, (_, at) => `# Step ${at + 1}`));
       assert.equal(readFileSync(join(folder, "round.json"), "utf8"), before);
@@ -639,13 +639,13 @@ describe("checks that run once", () => {
 
   it("are assigned in a review's Position alone, and stay in view of its later steps", () => {
     const folder = review();
-    assert.deepEqual(apply(folder, { guardrails: [TESTS, LINT] }), { assigned: true, checks: [check(folder), check(folder, 2, false, "lint")] });
+    assert.deepEqual(apply(folder, { guardrails: [TESTS, LINT] }), { assigned: true, checks: [check(folder), check(folder, 2, false, "lint")], texts: {} });
     assert.deepEqual(JSON.parse(readFileSync(join(folder, "checks/1/check.json"), "utf8")), { guardrail: "tests", text: TESTS.text, commit: C1 });
     assert.deepEqual(readRound(folder).steps[0].checks, [join(folder, "checks/1"), join(folder, "checks/2")]);
     outcome(join(folder, "checks/1"), "passed");
     outcome(join(folder, "checks/2"), "failed");
     const later = round([[...POSITIONS, { checks: readRound(folder).steps[0].checks }], MERGED], { role: REVIEW });
-    assert.deepEqual(apply(later), { assigned: false, checks: [check(folder, 1, true), check(folder, 2, false, "lint")] });
+    assert.deepEqual(apply(later), { assigned: false, checks: [check(folder, 1, true), check(folder, 2, false, "lint")], texts: {} });
     assert.deepEqual(readRound(later).steps.at(-1).checks, []);
     assert.deepEqual(readdirSync(join(folder, "checks")), ["1", "2"]);
   });
@@ -658,14 +658,14 @@ describe("checks that run once", () => {
     ];
     for (const [i, [steps, assigned]] of cases.entries()) {
       const folder = round(steps, { n: i + 1, commit: String(i).repeat(40) });
-      assert.deepEqual(apply(folder), { assigned, checks: assigned ? [check(folder)] : [] }, JSON.stringify(steps));
+      assert.deepEqual(apply(folder), { assigned, checks: assigned ? [check(folder)] : [], texts: {} }, JSON.stringify(steps));
       assert.equal(existsSync(join(folder, "checks")), assigned);
     }
     assert.deepEqual(JSON.parse(readFileSync(join(rounds, "8/checks/1/check.json"), "utf8")), { guardrail: "tests", text: TESTS.text, commit: "7".repeat(40), files: digestOf(join(rounds, "8/drafts/2/files")) });
   });
 
   it("are none when the project marks none", () => {
-    for (const folder of [review(), drafted({ n: 2 })]) assert.deepEqual(apply(folder, { guardrails: [] }), { assigned: false, checks: [] });
+    for (const folder of [review(), drafted({ n: 2 })]) assert.deepEqual(apply(folder, { guardrails: [] }), { assigned: false, checks: [], texts: {} });
   });
 
   it("change nothing when the step is applied again, or was interrupted once they were made", () => {
@@ -685,7 +685,7 @@ describe("checks that run once", () => {
       apply(folder);
       if (first) outcome(join(folder, "checks/1"), first);
       const expected = ["failed", "blocked"].includes(first) ? check(folder, 2) : check(folder, 1, first === "passed");
-      for (const again of [1, 2]) assert.deepEqual(apply(folder), { assigned: true, checks: [expected] }, `${first}, ${again}`);
+      for (const again of [1, 2]) assert.deepEqual(apply(folder), { assigned: true, checks: [expected], texts: {} }, `${first}, ${again}`);
       const last = readRound(folder).steps.length;
       if (first) outcome(expected.folder, "blocked");
       put(join(folder, "answers", String(last), `${role}-a`), "post\nIt is blocked.\n");
@@ -711,7 +711,7 @@ describe("checks that run once", () => {
         apply(old);
         if (first) outcome(join(old, "checks/1"), first);
         const before = snapshot(old), folder = make(2, commit, files), same = reused === true || reused === kind;
-        assert.deepEqual(apply(folder, options), { assigned: true, checks: [same ? check(old, 1, true) : check(folder, 1, false, options.guardrails?.[0].name)] }, `${kind}: ${JSON.stringify([first, commit, files, options])}`);
+        assert.deepEqual(apply(folder, options), { assigned: true, checks: [same ? check(old, 1, true) : check(folder, 1, false, options.guardrails?.[0].name)], texts: {} }, `${kind}: ${JSON.stringify([first, commit, files, options])}`);
         assert.deepEqual(snapshot(old), before);
       }
   });
@@ -733,7 +733,7 @@ describe("checks that run once", () => {
       round([...first, objected, agreed, ["Revise", "Draft.", { files }]]);
       change();
       put(join(folder, "answers/5", `${SPEC}-secretary`), `post ${digestOf(join(folder, "drafts/2"))}\nDraft.\n`);
-      assert.deepEqual(apply(folder), { assigned: true, checks: [same ? check(folder, 1, true) : check(folder, 2)] }, what);
+      assert.deepEqual(apply(folder), { assigned: true, checks: [same ? check(folder, 1, true) : check(folder, 2)], texts: {} }, what);
     }
   });
 
@@ -760,11 +760,28 @@ describe("checks that run once", () => {
       apply(at);
       outcome(join(at, "checks/1"), "passed");
       await post(at, seat, step);
-      assert.deepEqual(apply(at, another), { assigned: true, checks: [check(at, 1, true)] });
+      assert.deepEqual(apply(at, another), { assigned: true, checks: [check(at, 1, true)], texts: {} });
     }
     // A review's later steps.
     await post(folder, `${REVIEW}-b`, 1);
-    assert.deepEqual(apply(folder, another), { assigned: false, checks: [check(folder, 1, true)] });
+    assert.deepEqual(apply(folder, another), { assigned: false, checks: [check(folder, 1, true)], texts: {} });
+  });
+
+  it("keep the text of their first record on every later draft, which a new round no longer holds them to", async () => {
+    const changed = { name: "tests", text: "Run `npm run test:all`." }, texts = { tests: TESTS.text }, checkText = (folder, n) => JSON.parse(readFileSync(join(folder, "checks", String(n), "check.json"), "utf8")).text;
+    const steps = [POSITIONS, MERGED, ["Respond", OBJECTION], ["Respond", AGREED], ["Revise", "Draft.", { files: { "1-spec/spec.md": "# Another\n" } }]], folder = round(steps.slice(0, 2));
+    assert.deepEqual(apply(folder), { assigned: true, checks: [check(folder)], texts: {} });
+    // While the runner has not answered, a new text replaces it: no answer was given for the first.
+    assert.deepEqual(apply(folder, { guardrails: [changed] }), { assigned: true, checks: [check(folder, 2)], texts: {} });
+    assert.deepEqual(apply(folder), { assigned: true, checks: [check(folder)], texts: {} });
+    outcome(join(folder, "checks/1"), "failed");
+    const { checks } = readRound(folder).steps[2];
+    round(steps.map(([kind, answers, fields], i) => [kind, answers, i === 2 ? { checks } : fields]));
+    for (const again of [1, 2]) assert.deepEqual(apply(folder, { guardrails: [changed, LINT] }), { assigned: true, checks: [check(folder, 3), check(folder, 4, false, "lint")], texts }, String(again));
+    assert.equal(checkText(folder, 3), TESTS.text);
+    const anew = drafted({ n: 2 });
+    assert.deepEqual(apply(anew, { guardrails: [changed] }), { assigned: true, checks: [check(anew)], texts: {} });
+    assert.equal(checkText(anew, 1), changed.text);
   });
 
   it("that failed move a producer's draft to another step without a second run", async () => {
@@ -774,7 +791,7 @@ describe("checks that run once", () => {
     await refused(folder, /says failed/, () => confirm(folder, a, 3));
     await post(folder, a, 3, { message: "The tests fail." });
     await confirm(folder, b, 3);
-    assert.deepEqual(apply(folder), { assigned: false, checks: [] });
+    assert.deepEqual(apply(folder), { assigned: false, checks: [], texts: {} });
     for (const seat of [a, b]) await redraft(folder, seat, 4);
     assert.deepEqual(next(folder), wake(folder, 5, "Revise", ["secretary"], 1));
     assert.deepEqual(readdirSync(join(folder, "checks")), ["1"]);

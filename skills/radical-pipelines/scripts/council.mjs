@@ -114,7 +114,7 @@
 //     Applies any plan of an open round: `next` as firstStep or nextStep gave it, `over` aside. Writes thread.md; on `wake`
 //     also opens the step when it is new, marks `seats` woken, and assigns the runner its checks, before rp.mjs writes the
 //     assignments. A Respond step stops on a draft that is no longer as posted (§ requirePosted). Returns
-//     { assigned, checks }:
+//     { assigned, checks, texts }:
 //       assigned              whether this is a step that gives the runner checks: a review's Position, or in a producer
 //                             council the first Respond on a draft posted without --open that holds files, when
 //                             `guardrails` holds any
@@ -122,7 +122,8 @@
 //                             those of its Position. `stands`: its outcome is passed, so nobody runs it again
 //     A record is reused when a check of the same guardrail, by the same text, on the same files passed, in any round of the
 //     council; otherwise the runner gets a new one, or this round's own that still has no outcome. Checks are assigned while
-//     the runner is among `seats`; once it answered, the step keeps them, and with them the name and the text each holds.
+//     the runner is among `seats`; once it answered, the step keeps them, and the rest of the round the text each holds.
+//       texts                 by guardrail name, the text the round keeps, where it is no longer the one `guardrails` gives
 //       guardrails            the profile's guardrails marked `once`, each { name, text }, `text` expanded for the runner
 //       sameFiles(a, b)       for a review: whether two commits hold the same files but for the council's own threads; false
 //                             when the clone lacks one. A producer council compares commit ids and drafts, and never calls it
@@ -416,6 +417,12 @@ function checkedDraft(folder, round, n) {
   return filesIn(join(postedDraft(folder, draft), "files")).length ? draft : null;
 }
 
+// The guardrails as `steps` leave them: each keeps the text of its first record there.
+const keptIn = (steps, guardrails) => {
+  const held = steps.flatMap(({ checks }) => checks).map(checkOf);
+  return guardrails.map(({ name, text }) => ({ name, text: held.find(({ guardrail }) => guardrail === name)?.text ?? text }));
+};
+
 // The record that answers for the guardrail in a step that checks `draft` (§ checkedDraft): of those of the same guardrail
 // and text on the same files, one that stands in any round, else one of this round still without an outcome, else a new one.
 function recordFor(folder, round, draft, { name, text }, sameFiles) {
@@ -445,15 +452,16 @@ export function applyStep(folder, next, { guardrails = [], sameFiles } = {}) {
   const round = readRound(folder) ?? fail(`cannot read ${folder}: missing`);
   if (next.kind === "Respond") requirePosted(folder, round);
   writeWhole(pathsOf(folder).thread, (scratch) => writeFileSync(scratch, threadOf(folder, round)));
-  if (next.action !== "wake") return { assigned: false, checks: [] };
+  if (next.action !== "wake") return { assigned: false, checks: [], texts: {} };
   if (next.step > round.steps.length) round.steps.push({ kind: next.kind, seats: next.seats, woken: [], unanswered: {}, checks: [] });
   const step = round.steps[next.step - 1], draft = checkedDraft(folder, round, next.step);
   step.woken = step.seats.filter((seat) => step.woken.includes(seat) || next.seats.includes(seat));
   if (draft !== null && next.seats.includes(roleNameOf(round.role, runnerOf(round.members))))
-    step.checks = guardrails.map((guardrail) => recordFor(folder, round, draft, guardrail, sameFiles));
+    step.checks = keptIn(round.steps.slice(0, next.step - 1), guardrails).map((guardrail) => recordFor(folder, round, draft, guardrail, sameFiles));
   writeRound(folder, round);
   const { checks } = round.role === REVIEWER ? round.steps[0] : step;
-  return { assigned: step.checks.length > 0, checks: checks.map((record) => ({ guardrail: checkOf(record).guardrail, folder: record, stands: stands(record) })) };
+  return { assigned: step.checks.length > 0, checks: checks.map((record) => ({ guardrail: checkOf(record).guardrail, folder: record, stands: stands(record) })),
+    texts: Object.fromEntries(keptIn(round.steps, guardrails).filter(({ text }, i) => text !== guardrails[i].text).map(({ name, text }) => [name, text])) };
 }
 
 export function endTurn(folder, seat) {

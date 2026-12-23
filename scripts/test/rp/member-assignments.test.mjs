@@ -277,18 +277,39 @@ describe("a guardrail that runs once, in a producer council", () => {
     assert.ok(apply().includes("land spec-producer"));
   });
 
-  it("that its first member answered for keeps its record when the guardrail's text changes, and a new round runs the new text", () => {
-    const lines = toRespond(), record = join(folder(), "checks/1");
+  it("that its first member answered for keeps its record and its text when the guardrail's text changes, through every later draft, and a new round runs the new text", () => {
+    const own = { "spec-producer-a": worktreeAt("demo-spec-a"), "spec-producer-b": worktreeAt("demo-spec-b") }, FIRST = `Run \`suite ${own["spec-producer-a"]}\`.`, SECOND = "Run `another`.";
+    // Every member is given one text for the check, and the record that answers for it.
+    const given = (lines, text, record) => { for (const seat of woken(lines)) { has(assignmentOf(lines, seat), text, record); lacks(assignmentOf(lines, seat), text === FIRST ? SECOND : "Run `suite "); } };
+    let lines = toRespond();
+    const record = join(folder(), "checks/1"), textOf = (path) => JSON.parse(readFileSync(join(path, "check.json"), "utf8")).text;
     outcome(record, "passed");
     assert.equal(answer(lines, "spec-producer-a", null).status, 0);
     landRole("spec-producer-a");
-    configure({ councils: COUNCILS, ...once(["spec-producer"], "Run `another`.") });
+    configure({ councils: COUNCILS, ...once(["spec-producer"], SECOND) });
     commitAll("another text");
-    const rest = apply();
-    assert.deepEqual([woken(rest), checksOf(folder())], [["spec-producer-b"], [record]]);
-    has(assignmentOf(rest, "spec-producer-b"), `suite — run by a: ${record}`);
-    take(rest, agree);
+    lines = apply();
+    assert.deepEqual([woken(lines), checksOf(folder())], [["spec-producer-b"], [record]]);
+    given(lines, FIRST, record);
+    take(lines, () => "An objection.\n");
+    take(apply(), agree);
+    take(apply(), null, specDraft("Two."));
+    lines = apply();
+    const second = join(folder(), "checks/2");
+    assert.deepEqual([checksOf(folder()), textOf(second)], [[second], FIRST]);
+    given(lines, FIRST, second);
+    outcome(second, "passed");
+    take(lines, agree);
     assert.ok(apply().includes("land spec-producer"));
+    landRole("spec-producer");
+    write("0-intent/constraint-1.md", later("spec", "New.\n"));
+    commitAll("a constraint");
+    take(apply(), position);
+    take(apply(), null, specDraft("Three."));
+    lines = apply();
+    const anew = join(councilFolder("spec-producer", 2), "checks/1");
+    assert.equal(textOf(anew), SECOND);
+    given(lines, SECOND, anew);
   });
 
   it("has nothing to run on a draft that holds no file, which can be confirmed", () => {
