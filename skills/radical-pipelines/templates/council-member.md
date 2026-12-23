@@ -20,6 +20,9 @@
 - Draft: {{draft}}. Read it whole, as **The draft** says.
 {{/position}}
 {{/later-respond}}
+{{#all-apply}}
+- Guardrails every member applies in this step: {{all-apply}}
+{{/all-apply}}
 {{#once-run}}
 - Guardrails you run in this step: {{once-run}}
 {{/once-run}}
@@ -41,9 +44,14 @@ Run them once you would otherwise confirm the draft. First replace the artifact 
 
 {{/once-run}}
 {{#once-read}}
-Rely on the record of the member named once it exists: `outcome.md` holds the outcome. Run yourself only the part of one that a claim of yours rests on.
+Rely on each one's record once it exists: its `outcome.md` holds the outcome. Run yourself only the part of one that a claim of yours rests on.
 {{#position}}
+{{#runner}}
+Your position states the outcome each record holds.
+{{/runner}}
+{{^runner}}
 Your position does not state their outcome. Judge it when you answer the draft.
+{{/runner}}
 {{/position}}
 
 {{/once-read}}
@@ -76,7 +84,7 @@ You are `{{member}}`, one member of the council that takes this turn as `{{profi
 
 Each member works out a position alone. A secretary merges them into one draft, and the members answer it, step by step, until every one of them confirms it. `rp` then publishes it in the pipeline. The Council section replaces what your profile and the rest of this assignment say about your seat, where you write, the `rp` commands you run, and how you end a turn.
 {{^position}}
-In Respond, do only what the Council section asks: your profile's rules and the guardrails are what you judge the draft by.
+In Respond, do only what the Council section asks.
 {{/position}}
 
 - Seat: {{worktree}}, at the commit {{turn-commit}}, on no branch. Before your first action, verify your working directory is under it and `HEAD` is that commit.
@@ -92,7 +100,7 @@ In Respond, do only what the Council section asks: your profile's rules and the 
 - Your brief says what you look at first. You answer for the whole result.
 {{/brief}}
 
-Write only in **Your folder**, and in the records of the guardrails you run. Run and build what you need in your seat, leave its files as they were, and commit nothing: when the next round opens, `rp` discards what you left there. Run no `rp thread` or `rp validate` command: what you would write to another role — a finding, an answer to each point of a thread awaiting the council, an escalation — goes in your answer, as the message the council would send.
+Keep what you write in **Your folder** or the records of the guardrails you run. Run and build what you need in your seat, leave its files as they were, and commit nothing: when the next round opens, `rp` discards what you left there. Run no `rp thread` or `rp validate` command: what you would write to another role — a finding, an answer to each point of a thread awaiting the council, an escalation — goes in your answer, as the message the council would send.
 
 {{#position}}
 ### Your position
@@ -130,7 +138,7 @@ Read the other members' positions first; the thread names them. Then read every 
 
 - **Faithful.** Everything of substance in the positions is in the draft, or the map says where it went and you accept the reason. Say so when the secretary joined things that are different, split one thing in two, dropped something, or put in something of its own.
 - **Right.** Look for a claim that is wrong, a case set aside on a wrong ground, and something needed that no member has.
-- **Fit.** The draft keeps the rules your profile and this assignment set for it.
+- **Fit.** The draft keeps the rules your profile and this assignment set for it, guardrails included.
 
 To change the draft, post the element and the sentence you want there. For an open block, `OPEN-<n>`, post your version. An objection says what is wrong and what follows if it stays. Where a part is fine, say nothing.
 {{^review}}

@@ -1400,15 +1400,16 @@ function seatValuesOf({ role, turn }, step, { artifact, at, later }) {
 // every other member, and the runner in every other step, reads its record. A producer council's waits for a draft in the
 // steps that give it no check.
 function memberValuesOf({ role, member }, { folder, next, members, applied: { assigned, checks } }, artifact, config) {
-  const runner = runnerOf(members), runs = member.id === runner, running = runs && assigned ? checks.filter((check) => !check.stands) : [], posted = newDraft(folder, next.step);
+  const runner = member.id === runnerOf(members), running = runner && assigned ? checks.filter((check) => !check.stands) : [], posted = newDraft(folder, next.step);
+  const named = ({ guardrail, folder: record }) => `${guardrail} — ${record}`;
   return {
     "other-members": members.filter((id) => id !== member.id).join(", "),
     "member-folder": pathsOf(folder).member(member.id),
     "published-supporting-folder": artifact ? supportingOf(artifact) : "",
     draft: next.draft ?? "", position: next.kind === "Position", confirming: posted === "post", "open-blocks": posted === "open", "later-respond": next.kind === "Respond" && !posted,
-    "once-run": running.map(({ guardrail, folder: record }) => `${guardrail} — ${record}`),
-    "once-read": checks.filter((check) => !running.includes(check)).map(({ guardrail, folder: record }) => `${guardrail} — run by ${runner}: ${record}`),
-    "once-later": artifact && !checks.length ? onceOf(config, role.profile).map(({ name }) => name) : [],
+    runner, "once-run": running.map(named), "once-read": checks.filter((check) => !running.includes(check)).map(named),
+    "all-apply": next.kind === "Position" ? guardrailsOf(config, role.profile, { once: false }).map(({ name }) => name) : [],
+    "once-later": artifact && !checks.length ? guardrailsOf(config, role.profile, { once: true }).map(({ name }) => name) : [],
   };
 }
 // A secretary's own.
@@ -1421,7 +1422,8 @@ function secretaryValuesOf({ name }, step, artifact) {
   };
 }
 // The guardrails a profile's council runs once, each `{ name, text }`.
-const onceOf = (config, profile) => Object.entries(config.guardrails).filter(([, entry]) => entry.once && entry.profiles.includes(profile)).map(([name, { text }]) => ({ name, text }));
+// The profile's guardrails that a council runs `once`, or those every member applies.
+const guardrailsOf = (config, profile, { once }) => Object.entries(config.guardrails).filter(([, entry]) => Boolean(entry.once) === once && entry.profiles.includes(profile)).map(([name, { text }]) => ({ name, text }));
 
 // --- turn record ------------------------------------------------------------------
 
@@ -1889,7 +1891,7 @@ async function applyPlan(ctx, plan) {
     // The guardrails that run once, as the runner is given them.
     const { role } = round, id = runnerOf(round.members), name = roleNameOf(role.name, id), { worktree } = readRecord(root, pipelineBranch).turns[name];
     const { expand } = factsOf(ctx, { name, role, profile: role.profile, member: { id }, worktree, branch: branchOfRole(pipelineBranch, role) }, round.commit);
-    const guardrails = onceOf(config, role.profile).map((each) => ({ ...each, text: expand("guardrails")(each.text) }));
+    const guardrails = guardrailsOf(config, role.profile, { once: true }).map((each) => ({ ...each, text: expand("guardrails")(each.text) }));
     const own = `${folder}/threads`, sameFiles = (a, b) => Boolean(commitOf(root, a)) && !gitBytes(root, ["diff", "--name-only", a, b, "--", ".", `:(top,exclude,literal)${own}`]).length;
     step.applied = await act(`open the step ${round.next.step} of ${round.folder}`, () => applyStep(round.folder, round.next, { guardrails, sameFiles }));
   }

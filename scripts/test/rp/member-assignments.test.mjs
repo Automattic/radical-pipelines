@@ -25,6 +25,7 @@ const checksOf = (folder) => steps(folder).at(-1).checks ?? [];
 const outcome = (record, says) => put(join(record, "outcome.md"), `${says}\n\nsuite\n`);
 const has = (text, ...parts) => { for (const part of parts) assert.ok(text.includes(part), `the assignment lacks ${part}`); };
 const lacks = (text, ...parts) => { for (const part of parts) assert.ok(!text.includes(part), `the assignment holds ${part}`); };
+const stepOf = (text) => text.slice(text.indexOf("### This step"), text.indexOf("### Your council"));
 // Every seat a plan wakes answers, a member with `message(seat)` and the secretary with `draft`, and its turn lands.
 function take(lines, message, draft) {
   for (const seat of woken(lines)) {
@@ -131,8 +132,9 @@ describe("a guardrail that runs once, in a review", () => {
     assert.deepEqual(checksOf(folder), [record]);
     assert.deepEqual(JSON.parse(readFileSync(join(record, "check.json"), "utf8")), { guardrail: "suite", text: `Run \`suite ${worktreeAt("demo-review-a")}\`.`, commit: git(root, "rev-parse", "demo-review").trim() });
     has(assignmentOf(lines, "reviewer-a"), `suite — ${record}`, "Write plainly.");
-    has(assignmentOf(lines, "reviewer-b"), `suite — run by a: ${record}`, "Write plainly.");
-    lacks(assignmentOf(lines, "reviewer-b"), `suite — ${record}`);
+    has(assignmentOf(lines, "reviewer-b"), `suite — ${record}`, "Write plainly.");
+    // The step names every guardrail its members apply, marked or not.
+    for (const id of ["a", "b"]) assert.match(stepOf(assignmentOf(lines, `reviewer-${id}`)), /: prose$/m);
   });
 
   it("is run by the first member listed, not the first by name", () => {
@@ -141,7 +143,7 @@ describe("a guardrail that runs once, in a review", () => {
     assert.deepEqual(woken(lines), ["reviewer-b", "reviewer-a"]);
     assert.equal(JSON.parse(readFileSync(join(record, "check.json"), "utf8")).text, `Run \`suite ${worktreeAt("demo-review-b")}\`.`);
     has(assignmentOf(lines, "reviewer-b"), `suite — ${record}`);
-    has(assignmentOf(lines, "reviewer-a"), `suite — run by b: ${record}`);
+    has(assignmentOf(lines, "reviewer-a"), `suite — ${record}`);
     assert.equal(answer(lines, "reviewer-a", "Position.\n").status, 0);
     assert.match(answer(lines, "reviewer-b", "Position.\n").stderr, /suite has no outcome/);
   });
@@ -164,8 +166,8 @@ describe("a guardrail that runs once, in a review", () => {
       const second = again ? join(councilFolder("reviewer", 2), "checks/1") : record;
       assert.deepEqual(checksOf(councilFolder("reviewer", 2)), [second]);
       assert.equal(existsSync(join(councilFolder("reviewer", 2), "checks")), again);
-      has(assignmentOf(lines, "reviewer-a"), `suite — ${again ? "" : "run by a: "}${second}`);
-      has(assignmentOf(lines, "reviewer-b"), `suite — run by a: ${second}`);
+      has(assignmentOf(lines, "reviewer-a"), `suite — ${second}`);
+      has(assignmentOf(lines, "reviewer-b"), `suite — ${second}`);
       if (again) outcome(second, "passed");
       hold("reviewer", { ...COMMIT, "messages/1.md": `reply ${REVIEW_THREAD.slice("threads/".length, -".md".length)}\nFinding 1 stands.\n` });
       apply();
@@ -214,7 +216,10 @@ describe("a guardrail that runs once, in a producer council", () => {
     pipeline(0, { councils: COUNCILS, ...once(["spec-producer"]) });
     const first = apply();
     assert.deepEqual([checksOf(folder()), existsSync(join(folder(), "checks"))], [[], false]);
-    for (const id of ["a", "b"]) lacks(assignmentOf(first, `spec-producer-${id}`), "suite — ");
+    for (const id of ["a", "b"]) {
+      lacks(assignmentOf(first, `spec-producer-${id}`), "suite — ");
+      for (const name of ["prose", "suite"]) assert.match(stepOf(assignmentOf(first, `spec-producer-${id}`)), new RegExp(`: ${name}$`, "m"));
+    }
     take(first, position);
     take(apply(), null, draft);
     return apply();
@@ -224,7 +229,7 @@ describe("a guardrail that runs once, in a producer council", () => {
     const lines = toRespond(), record = join(folder(), "checks/1");
     assert.deepEqual(JSON.parse(readFileSync(join(record, "check.json"), "utf8")), { guardrail: "suite", text: `Run \`suite ${worktreeAt("demo-spec-a")}\`.`, commit: head(), files: digestOf(join(folder(), "drafts/1/files")) });
     has(assignmentOf(lines, "spec-producer-a"), `suite — ${record}`);
-    has(assignmentOf(lines, "spec-producer-b"), `suite — run by a: ${record}`);
+    has(assignmentOf(lines, "spec-producer-b"), `suite — ${record}`);
     for (const says of [null, "blocked", "failed"]) {
       if (says) outcome(record, says);
       const refused = answer(lines, "spec-producer-a", null);
@@ -280,7 +285,7 @@ describe("a guardrail that runs once, in a producer council", () => {
   it("that its first member answered for keeps its record and its text when the guardrail's text changes, through every later draft, and a new round runs the new text", () => {
     const own = { "spec-producer-a": worktreeAt("demo-spec-a"), "spec-producer-b": worktreeAt("demo-spec-b") }, FIRST = `Run \`suite ${own["spec-producer-a"]}\`.`, SECOND = "Run `another`.";
     // Every member is given one text for the check, and the record that answers for it.
-    const given = (lines, text, record) => { for (const seat of woken(lines)) { has(assignmentOf(lines, seat), text, record); lacks(assignmentOf(lines, seat), text === FIRST ? SECOND : "Run `suite "); } };
+    const given = (lines, text, record) => { for (const seat of woken(lines)) { has(assignmentOf(lines, seat), text, `suite — ${record}`); lacks(assignmentOf(lines, seat), text === FIRST ? SECOND : "Run `suite "); } };
     let lines = toRespond();
     const record = join(folder(), "checks/1"), textOf = (path) => JSON.parse(readFileSync(join(path, "check.json"), "utf8")).text;
     outcome(record, "passed");
