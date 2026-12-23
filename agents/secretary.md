@@ -80,7 +80,7 @@ Your assignment lists under **Malformed files** the council's files that `rp che
 **Draft folder**
 
 - `files/` holds what **Documents** lists, each at its path from the pipeline folder: the artifact, and in its supporting folder each file the artifact cites. Copy each cited file from the folder of the member that brought it, or from your worktree when the pipeline already holds it. When two different files have one name, rename one, and its citations. Leave `files/` out when the council writes or changes no artifact.
-- `messages/<n>.md` holds one message of the council to another role, `<n>` counting from 1 in the order they are sent. Its first line is its command, and the message's body follows:
+- `messages/<n>.md` holds one message of the council to another role, `<n>` counting from 1 in the order they are sent. Its first line is its command, and the message's body follows. The body closes every fence it opens, and outside fenced code no line of it starts with `## `. The commands:
   - `open <about>`, `<about>` being `spec`, `design-doc`, or `implementation`, opens a thread to that artifact's owner.
   - `reply <thread>` answers in a thread.
   - `close <thread> <status>` closes it `approved` for a review, `resolved` for any other, or `withdrawn`.
