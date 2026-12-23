@@ -1421,8 +1421,7 @@ function secretaryValuesOf({ name }, step, artifact) {
     documents: artifact ? [artifact.path, `${supportingOf(artifact)}/`] : [],
   };
 }
-// The guardrails a profile's council runs once, each `{ name, text }`.
-// The profile's guardrails that a council runs `once`, or those every member applies.
+// The profile's guardrails that a council runs `once`, or those every member applies, each `{ name, text }`.
 const guardrailsOf = (config, profile, { once }) => Object.entries(config.guardrails).filter(([, entry]) => Boolean(entry.once) === once && entry.profiles.includes(profile)).map(([name, { text }]) => ({ name, text }));
 
 // --- turn record ------------------------------------------------------------------
