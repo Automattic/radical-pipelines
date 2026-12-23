@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
@@ -63,6 +63,21 @@ describe("the assignment of a member of a council", () => {
     assert.deepEqual(wakeOf(merge, "spec-producer-secretary").resources, []);
     take(merge, null, specDraft());
     has(assignmentOf(apply(), "spec-producer-b"), join(folder, "drafts/1"));
+  });
+
+  it("gives the secretary the pipeline folder and the intent in the worktree it sits in, for a producer's council and for the review's", () => {
+    writeFile("src/new.js", "export const n = 1;\n");
+    commitAll("the change");
+    for (const [upTo, role] of [[0, "spec-producer"], [3, "reviewer"]]) {
+      pipeline(upTo, { councils: COUNCILS });
+      take(apply(), position);
+      const lines = apply(), { worktree } = wakeOf(lines, `${role}-secretary`), text = assignmentOf(lines, `${role}-secretary`);
+      assert.equal(worktree, role === "reviewer" ? worktreeAt("demo-review") : realpathSync(root));
+      has(text, `${join(worktree, PIPELINE)}\n`, join(worktree, PIPELINE, INTENT));
+      assert.ok(existsSync(join(worktree, PIPELINE, INTENT)));
+      if (role === "reviewer") return;
+      hold(role, specDraft());
+    }
   });
 
   it("gives the secretary the council's role in the texts it carries, and its own name to post with", () => {
