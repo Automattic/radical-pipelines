@@ -10,10 +10,10 @@ Health tick for pipeline <pipeline slug> on branch <pipeline branch>, worktree <
 
 ## Each tick
 
-Inspect the run and lane worktrees and the roles' state through `tools/<tool>.md`.
+Inspect the run's worktrees and councils' folders, and the state of its roles, each seat of a council included, through `tools/<tool>.md`.
 
 1. **Pending permission requests** — find them per `tools/<tool>.md` and tell the owner, who answers them.
-2. **Stalled roles** — a role that has not ended its turn, has no pending permission request, and has produced no commit, file write, or tool output for the threshold.
+2. **Stalled roles** — a role that has not ended its turn, has no pending permission request, and has produced no commit, file write, or tool output for the threshold. One whose long check still shows activity is at work.
 3. **Dead roles** — a role whose session is gone or whose turn failed.
 4. **Login or API-key errors** — a role or the orchestrator hit a provider authentication failure.
 5. **Network failures** — a tool call failed with a transient network error.
@@ -34,4 +34,4 @@ Wake or spawn a role per `../run/loop.md` § Waking a role; its assignment is al
 
 ## Escalation
 
-When recovery is exhausted, stop recovering that issue — the loop keeps watching the others — and report to the owner: the role affected (or `orchestrator`), the error verbatim, its last known progress, and the smallest owner action that would resolve it. An unavailable environment stops the run through close-out.
+When recovery is exhausted, stop recovering that issue — the loop keeps watching the others — and report to the owner: the role affected (or `orchestrator`), the error verbatim, its last known progress, and the smallest owner action that would resolve it. An unavailable environment stops the run through close-out. So does a seat of a council that is not recovered: a council goes on without a member only when the owner changes its members.

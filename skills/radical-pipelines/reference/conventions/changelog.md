@@ -2,6 +2,46 @@
 
 Entries are ordered by version. Version 0 is a `.rp.md` without a conventions version.
 
+## 9
+
+Migrate from version 8.
+
+### Pipelines under way
+
+Do this first: `rp` stops on a `config.json` that holds `lanes` or `consolidation-briefs`. Ask the owner to finish each pipeline under way with the skill's previous version when they can. For each one they cannot finish, and each merged one they continue, with the owner's confirmation:
+
+1. Apply the plan of `rp close <pipeline folder> --branch <pipeline branch>` (`lifecycle-hooks.md` § Applying a plan) on each machine that has worked on it. It keeps the pipeline branch, and each other branch whose commits never landed. When it keeps one of those, name it to the owner and stop until that work is recovered.
+2. On the pipeline branch, in `config.json`, replace `lanes` with `councils`, and remove `consolidation-briefs` and the `models` entries of lanes that no longer exist, as the sections below do in `.rp.md`. Remove `1-spec/lanes/` and `2-design-doc/lanes/`, and the same folders under `certification/`.
+3. For each `open` thread of a `reviewer-<lane>`, also in a pipeline without `lanes`, show the owner its open findings, ask what becomes of each, and set its `status` to `withdrawn`. `rp check` reports such a thread as malformed while it is open.
+4. Commit.
+
+The finished artifacts stand, with their ids and certifications, and the closed threads stay as history. The review council reviews the change from its first round, whatever a `reviewer-<lane>` approved.
+
+### Lanes
+
+`Lanes` becomes `Councils` (`councils.md`):
+
+- Each lane becomes a member with its id and brief, in the order the lanes are declared. The `Lane` column of `Models` becomes `Member`. Rename a member called `secretary`.
+- Show, then remove, each lane's `after` and each consolidation brief. Offer to say the same in a member's brief.
+- A producer with a single lane has one member, who writes the artifact alone: there is no second session to consolidate it. Ask the owner which model and brief that member keeps, the lane's or the profile's.
+- Tell the owner that the member listed first runs the guardrails marked `once` and decides a tie.
+
+### Renames
+
+| Existing lifecycle hook | New heading             |
+| ----------------------- | ----------------------- |
+| `before-landing-lane`   | `before-landing-review` |
+| `after-landing-lane`    | `after-landing-review`  |
+
+These hooks fire for the review alone. Offer to move what they did for a production lane to a phase or worktree hook.
+
+In `Variables`, rename a variable called `member` and its uses. Then rename the placeholder `{lane}` to `{member}` wherever a text uses it.
+
+### Additions
+
+- In `Models`, optional: the model of `secretary`. For each producer that had lanes, offer the model of the profile's own row, which consolidated them.
+- In `Guardrails`, optional: the mark `once`. Offer it for each check that `guardrails.md` § Checks that run once lets a project mark.
+
 ## 8
 
 Migrate from version 7.
