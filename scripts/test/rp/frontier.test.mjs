@@ -113,7 +113,8 @@ describe("frontier", () => {
       ["a member given as its id", () => configure({ councils: { reviewer: ["a"] } }), /config\.json: councils\.reviewer\[0\]: must be a JSON object/],
       ["a member without an id", () => configure({ councils: { reviewer: [{ brief: "Look closer." }] } }), /config\.json: councils\.reviewer\[0\]\.id: must match/],
       ["a member with a malformed id", () => configure({ councils: { reviewer: [{ id: "A b" }] } }), /config\.json: councils\.reviewer\[0\]\.id: must match/],
-      ["a council naming an id twice", () => configure({ councils: { reviewer: [{ id: "a" }, { id: "a" }] } }), /config\.json: councils\.reviewer/],
+      ["a council naming an id twice", () => configure({ councils: { reviewer: [{ id: "a" }, { id: "a" }] } }), /config\.json: councils\.reviewer\[1\]\.id: names a member twice: a/],
+      ["a member named secretary", () => configure({ councils: { reviewer: [{ id: "a" }, { id: "secretary" }] } }), /config\.json: councils\.reviewer\[1\]\.id: secretary is the council's secretary/],
       ["a member with a model", () => configure({ councils: { reviewer: [{ id: "a", model: "opus" }] } }), /config\.json: councils\.reviewer\[0\]: unexpected key: model/],
       ["a member with an empty brief", () => configure({ councils: { reviewer: [{ id: "a", brief: " " }] } }), /config\.json: councils\.reviewer\[0\]\.brief: must be a text/],
       ["a member with a brief given as a list of lines", () => configure({ councils: { "spec-producer": [{ id: "a", brief: ["One.", "Two."] }] } }), /config\.json: councils\.spec-producer\[0\]\.brief: must be a text/],
@@ -131,6 +132,10 @@ describe("frontier", () => {
       ["a model that is no name", () => configure({ models: { reviewer: { model: " " } } }), /config\.json: models\.reviewer\.model: must be a model name/],
       ["a member's subagent model that is no name", () => configure({ councils: { reviewer: [member("a")] }, models: { "reviewer-a": { "subagent-model": 5 } } }),
         /config\.json: models\.reviewer-a\.subagent-model: must be a model name/],
+      ["a secretary's subagent model", () => configure({ models: { secretary: { "subagent-model": "luna" } } }), /config\.json: models\.secretary: unexpected key: subagent-model/],
+      ["models for the secretary of a council of one", () => configure({ councils: { reviewer: [member("a")] }, models: { "reviewer-secretary": { model: "opus" } } }), /config\.json: models\.reviewer-secretary: names no profile and no member the run has/],
+      ["a guardrail's once that is neither true nor false", () => configure({ guardrails: { tests: { text: "Run them.", profiles: ["reviewer"], once: "yes" } } }), /config\.json: guardrails\.tests\.once: must be true or false/],
+      ["a resource marked once", () => configure({ resources: { site: { text: "The site.", profiles: ["reviewer"], once: true } } }), /config\.json: resources\.site: unexpected key: once/],
       ["the intent missing", () => remove(INTENT), /cannot read \.pipelines\/demo\/0-intent\/intent.md: missing/],
     ];
     for (const [name, mutate, message] of configurations)
@@ -152,6 +157,11 @@ describe("frontier", () => {
         councils: { "spec-producer": [member("a")], "design-doc-producer": [member("x")], reviewer: [member("b")] },
         models: { "spec-producer": { model: "opus", "subagent-model": "sonnet" }, "design-doc-producer": { model: "opus" }, implementer: { "subagent-model": "sonnet" }, reviewer: {},
           "spec-producer-a": { model: "openai/gpt-6-astra#high" }, "design-doc-producer-x": {}, "reviewer-b": { model: "astra", "subagent-model": "luna" } },
+      }],
+      ["councils of several members, with models for each member and secretary, and guardrails that run once or not", {
+        councils: { "spec-producer": [member("a"), member("b")], reviewer: [member("b"), member("a"), member("c")] },
+        models: { secretary: { model: "opus" }, "spec-producer-secretary": { model: "astra" }, "reviewer-secretary": {}, "spec-producer-b": { model: "luna", "subagent-model": "luna" } },
+        guardrails: { tests: { text: "Run them.", profiles: ["reviewer", "implementer"], once: true }, prose: { text: "Write plainly.", profiles: ["reviewer"], once: false } },
       }],
       ["models for reviewer-default while no reviewer's council is named", { models: { "reviewer-default": { model: "opus" } } }],
       ["models for reviewer-default when its member is named default", { councils: { reviewer: [member("default")] }, models: { "reviewer-default": { model: "opus" } } }],
