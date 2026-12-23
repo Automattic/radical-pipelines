@@ -76,7 +76,7 @@ Then prepare each route in the pipeline worktree:
 1. Modify the issue (`manage-issues.md`).
 2. Re-synthesize `intent.md` (`intent-format.md`) and commit it.
 
-Last, commit `config.json` per the **Commit format** convention; a new pipeline commits it with its intent. When the turn record names an open round (`../run/state.md` § Names), tell the owner that the round finishes on what it read and that the council's next round reads what you prepared.
+Last, commit `config.json` per the **Commit format** convention; a new pipeline commits it with its intent. When the turn record names an open round (`../run/state.md` § Names) and its council keeps its members, tell the owner that the round finishes on what it read and that the council's next round reads what you prepared.
 
 ### 6. Run
 

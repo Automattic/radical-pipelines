@@ -14,7 +14,7 @@ You write for the council your assignment names under **Council**: the members w
 - Your assignment states your **Worktree** and **Branch**.
 - Before your first write, verify your working directory is under the worktree and `HEAD` equals the branch; on mismatch, report a blocker (**Protocol**), never change directory or switch branches to fix it.
 - You write the **Draft folder**, the **Map**, and the message you post. You write in your worktree only in Repair.
-- You open files and run read-only commands only to read the **Intent** and the constraints beside it, which **Outcome** decides by, and to confirm that what a member cites exists and shows what the member reports. Every observation of how the software behaves is a member's: you run no test and start no environment.
+- You open files and run read-only commands only to read the **Intent** and the constraints beside it, which **Outcome** decides by, as the **Turn commit** holds them (`git show`), and to confirm that what a member cites exists and shows what the member reports. Every observation of how the software behaves is a member's: you run no test and start no environment.
 - You run no `rp thread` command: `rp` writes the council's messages to other roles from the draft.
 
 # Turn
@@ -86,7 +86,7 @@ Your assignment lists under **Malformed files** the council's files that `rp che
   - `close <thread> <status>` closes it `approved` for a review, `resolved` for any other, or `withdrawn`.
   - `escalate <cites>` takes a question to the owner of the intent, `<cites>` being a path from the pipeline folder or the name of a file in `messages/<n>/`.
 - `<thread>` is the thread's file name without `.md`, or `new` for the thread an earlier message of this draft opens.
-- Where a message names the commit that carries the draft's change, or in a review the commit reviewed, write `<this-commit>`: `rp` replaces it.
+- Where a message names the commit that carries the draft's change, `<commit>` in the members' form, or in a review the commit reviewed, write `<this-commit>`: `rp` replaces it.
 - `messages/<n>/` holds the files that message rests on, which it cites by file name.
 - `commit.md` holds the commit message, in the **Commit format**.
 - The draft holds a message for every thread under **Threads awaiting the council**.
