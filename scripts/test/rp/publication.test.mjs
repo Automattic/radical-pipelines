@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
-  DESIGN, P, PIPELINE, SPEC, abs, apply, certification, check, commitAll, configure, frontier, git, landRole, pipeline, plan, read, root, run, thread, turnRecord, useRepo, write, writeFile,
+  DESIGN, P, PIPELINE, SPEC, abs, apply, certification, check, commitAll, configure, frontier, git, landRole, pipeline, plan, read, remove, root, run, thread, turnRecord, useRepo, write, writeFile,
 } from "./fixture.mjs";
 import { answer, commandOf, converse, councilFolder, draftIn, gitIn, hold, member, postDraft, say, woken } from "./seats.mjs";
 
@@ -158,7 +158,7 @@ describe("what a council publishes", () => {
 
 describe("landing a confirmed draft", () => {
   useRepo("origin");
-  const REPLIED = { ...SPEC_DRAFT, "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nDone.\n" };
+  const REPLIED = { ...SPEC_DRAFT, "messages/1.md": "reply 1-design-doc-producer-spec-producer-spec\nDone.\n", "messages/1/log.txt": "log\n" };
   const answering = () => { pipeline(1, { councils: COUNCILS }); thread({ opener: "design-doc-producer", recipient: "spec-producer", about: "spec" }); commitAll("a finding"); };
 
   // What changes on the pipeline branch under the round, and what the landing names.
@@ -166,6 +166,8 @@ describe("landing a confirmed draft", () => {
     "the artifact": [() => write(SPEC, "# Spec\n\nBy hand.\n"), [SPEC]],
     "its supporting folder": [() => write("1-spec/spec/by-hand.txt", "x\n"), ["1-spec/spec"]],
     "a thread it writes in": [() => write("threads/1-design-doc-producer-spec-producer-spec.md", `${read("threads/1-design-doc-producer-spec-producer-spec.md")}\n## design-doc-producer — abc1234\n\nMore.\n`), ["threads/1-design-doc-producer-spec-producer-spec.md"]],
+    "a file where its message's evidence goes": [() => write("threads/1-design-doc-producer-spec-producer-spec/2/log.txt", "By hand.\n"), ["threads/1-design-doc-producer-spec-producer-spec"]],
+    "a file beside its message's evidence": [() => write("threads/1-design-doc-producer-spec-producer-spec/1/notes.txt", "By hand.\n"), ["threads/1-design-doc-producer-spec-producer-spec"]],
   };
   for (const [what, [move, names]] of Object.entries(moves))
     it(`publishes nothing when ${what} changed on the pipeline branch since the round opened, and the next plan opens another round`, () => {
@@ -176,6 +178,9 @@ describe("landing a confirmed draft", () => {
       const before = refs();
       assert.equal(landRole("spec-producer"), names.map((path) => `superseded spec-producer ${path}\n`).join(""));
       assert.deepEqual(refs(), before);
+      // A file nobody's message attached goes by hand: where it stands, no message can attach its own.
+      remove("threads/1-design-doc-producer-spec-producer-spec");
+      commitAll("removed");
       const lines = apply();
       assert.equal(commandOf(lines, "spec-producer-a").folder, councilFolder("spec-producer", 2));
       hold("spec-producer", REPLIED);
@@ -226,6 +231,7 @@ describe("landing a confirmed draft", () => {
     converse(REPLIED);
     writeFile("src/other.js", "export const o = 1;\n");
     write("0-intent/constraint-1.md", "---\ntarget: spec\n---\nNew.\n");
+    write("threads/7-another/1/log.txt", "Of another thread.\n");
     commitAll("something else");
     landRole("spec-producer");
     assert.equal(onTip(SPEC), "# Spec\n");
@@ -239,6 +245,16 @@ describe("landing a confirmed draft", () => {
     thread({ opener: "reviewer", recipient: "implementer", about: "implementation" });
     commitAll("another review");
     assert.equal(landRole("reviewer"), "superseded reviewer threads/1-reviewer-implementer-implementation.md\n");
+  });
+
+  it("publishes nothing over a file committed where the evidence of a thread it opens goes, and leaves the file as it is", () => {
+    review();
+    converse({ ...COMMIT, "messages/1.md": "open implementation\nFinding 1.\n", "messages/1/log.txt": "log\n" });
+    write("threads/1-reviewer-implementer-implementation/1/log.txt", "By hand.\n");
+    commitAll("a file with no thread");
+    const before = refs();
+    assert.equal(landRole("reviewer"), "superseded reviewer threads/1-reviewer-implementer-implementation\n");
+    assert.deepEqual([refs(), onTip("threads/1-reviewer-implementer-implementation/1/log.txt")], [before, "By hand.\n"]);
   });
 
   it("that stops leaves every branch, worktree, and the round as they were, and runs again", () => {

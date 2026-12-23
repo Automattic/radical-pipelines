@@ -2151,11 +2151,13 @@ async function landRound(ctx, role) {
   if (digestOf(next.draft) !== next.digest)
     fail(`land: ${next.draft} is gone or no longer what the members confirmed: put back what ${roleNameOf(role.name, SECRETARY)} posted there, or remove ${open.folder}, and run rp next: without that folder the council holds the round again`);
   const artifact = artifactOf(role), draft = draftOf(role, next.draft, entry);
-  const changedSinceOpen = (paths) => paths.filter((path) => gitBytes(root, ["diff", "--name-only", open.tip, tip, "--", `:(top,literal)${folder}/${path}`]).length);
-  let bring = null, superseded = changedSinceOpen([...(artifact ? [artifact.path, supportingOf(artifact)] : []), ...draft.threads]);
+  // Of the files it writes, and of the threads with the folders their evidence goes in, those that differ since.
+  const changedSinceOpen = (files, threads) => [...files, ...threads.flatMap((thread) => [thread, threadFolderOf(thread)])]
+    .filter((path) => gitBytes(root, ["diff", "--name-only", open.tip, tip, "--", `:(top,literal)${folder}/${path}`]).length);
+  let bring = null, superseded = changedSinceOpen(artifact ? [artifact.path, supportingOf(artifact)] : [], draft.threads);
   if (!superseded.length) {
     bring = await publicationOf(ctx, role, draft, { tip, commit });
-    superseded = changedSinceOpen(bring.threads);
+    superseded = changedSinceOpen([], bring.threads);
   }
   if (superseded.length) {
     writeRecord(root, pipelineBranch, { ...record, round: null });
@@ -2240,7 +2242,12 @@ async function publicationOf({ root, folder }, role, draft, { tip, commit }) {
     const said = { body: (required) => text ?? (required ? stop("holds no message after its first line") : null), evidence, from };
     const target = () => { const rel = object === "new" ? opened ?? stop("no message before it opens a thread") : `threads/${object}.md`; return threadAt(seat, command, rel, rel); };
     try {
-      if (verb === "open") openAbout(seat, command, object, said);
+      if (verb === "open") {
+        // The council goes on in its open review thread: a second would hide the findings the first still holds.
+        const review = reviews(role) && object === IMPLEMENTATION.name ? reviewThreadIn(threads) : undefined;
+        if (review && threadAt(seat, command, review, review).thread.status === "open") stop(`${review} is open, and holds the review: reply to it, or close it`);
+        openAbout(seat, command, object, said);
+      }
       else if (verb === "escalate") escalate(seat, command, object, said);
       else if (verb === "reply") replyIn(seat, command, target(), said);
       else closeThread(seat, command, target, status, said);
@@ -2586,11 +2593,10 @@ function escalate(seat, command, cites, said) {
   openThread(seat, command, { status: "escalated", opener: seat.role.name, recipient: OWNERS.intent, about: "intent", cites }, said);
 }
 
+// The review council's review thread among the threads a seat's role writes in, or undefined.
+const reviewThreadIn = (threads) => reviewThreadOf(threads.names().map((name) => `threads/${name}`));
 // Whether `thread`, at `rel`, is the approval the seat's role writes in again: its review thread, approved.
-function ownApproval(seat, rel, thread) {
-  if (!isApproval(thread) || thread.opener !== seat.role.name) return false;
-  return reviewThreadOf(seat.threads.names().map((name) => `threads/${name}`)) === rel;
-}
+const ownApproval = (seat, rel, thread) => isApproval(thread) && thread.opener === seat.role.name && reviewThreadIn(seat.threads) === rel;
 
 // `thread reply`: the role's message at the end of an open thread that awaits it, or of its own approval, which it opens.
 function cmdThreadReply(args) {

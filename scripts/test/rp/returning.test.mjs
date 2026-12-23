@@ -7,7 +7,7 @@ import {
   DESIGN, NOTES, P, PIPELINE, SPEC,
   apply, certification, check, commitAll, configure, frontier, git, landRole, later, pipeline, read, root, run, turnRecord, useRepo, wakeOf, worktreeAt, write, writeFile,
 } from "./fixture.mjs";
-import { answer, assignmentOf, commandOf, councilFolder, gitIn, hold, member, say, woken } from "./seats.mjs";
+import { answer, assignmentOf, commandOf, councilFolder, gitIn, hold, member, postDraft, say, woken } from "./seats.mjs";
 
 const council = (...ids) => ids.map((id) => member(id)), ALL = { "spec-producer": council("a", "b"), "design-doc-producer": council("a", "b"), reviewer: council("a", "b") };
 const COMMIT = { "commit.md": "The council's result\n" };
@@ -210,6 +210,32 @@ describe("a review council that returns", () => {
       }
       assert.deepEqual(frontier(), ["complete"]);
       assert.deepEqual(certification(REVIEW_THREAD).members, after.join() === "default" ? undefined : after);
+    });
+
+  // [when the council reviews, what it is reviewing after, the messages of its draft, the reason they are refused or null]
+  const OPEN = "open implementation\nFinding 9.\n";
+  const openings = [
+    ["beside its open review", () => { hold("reviewer", FINDING); answerReview(); }, [OPEN], /messages\/1\.md: threads\/1-reviewer-implementer-implementation\.md is open/],
+    ["beside its open review, to approve in it", () => { hold("reviewer", FINDING); answerReview(); }, [OPEN, "close new approved\n"], /messages\/1\.md: threads\/1-.* is open/],
+    ["twice in its first review", () => {}, [OPEN, OPEN], /messages\/2\.md: threads\/1-.* is open/],
+    ["once it closed the open one", () => { hold("reviewer", FINDING); answerReview(); }, [`close ${NAME} withdrawn\nDropped.\n`, OPEN], null],
+    ["after an approval whose commit the clone lacks", () => {
+      hold("reviewer", APPROVAL);
+      write(`certification/${REVIEW_THREAD}.json`, JSON.stringify({ ...certification(REVIEW_THREAD), "approved-commit": "a".repeat(40) }));
+      commitAll("an approval of another clone");
+    }, [OPEN], null],
+  ];
+  for (const [when, before, given, reason] of openings)
+    it(`${reason ? "opens no second review" : "opens another review"} ${when}`, () => {
+      reviewing();
+      before();
+      const lines = ["a", "b"].reduce((plan, id) => { answer(plan, `reviewer-${id}`, "Position.\n"); return plan; }, apply()), merge = apply(), refs = git(root, "for-each-ref");
+      assert.deepEqual([woken(lines), woken(merge)], [["reviewer-a", "reviewer-b"], ["reviewer-secretary"]]);
+      const out = postDraft(merge, "reviewer-secretary", { ...COMMIT, ...Object.fromEntries(given.map((text, i) => [`messages/${i + 1}.md`, text])) });
+      assert.equal(git(root, "for-each-ref"), refs);
+      if (!reason) return assert.equal(out.status, 0, out.stderr);
+      assert.equal(out.status, 1);
+      assert.match(out.stderr, reason);
     });
 
   it("keeps an approval the implementer's later work made stale on its thread, and asks each member for the change since", () => {
