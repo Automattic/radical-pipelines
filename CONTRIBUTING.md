@@ -80,6 +80,7 @@ A changeset is required when a PR changes any **release-relevant** path. These a
 - `agents/**`
 - `.claude-plugin/**`
 - `opencode/**`
+- `hooks/**`
 - the **root** `package.json` (the pattern is anchored — nested `package.json` files do not match)
 - `README.md`
 

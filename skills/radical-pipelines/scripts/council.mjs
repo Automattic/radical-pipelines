@@ -10,6 +10,9 @@
 //                    `<council's role>-secretary` (§ roleNameOf); in the thread, by its id.
 //   round            one turn of the council's role: one conversation, from the members' positions to a confirmed draft.
 //   thread           the round's entries, numbered from 1. Everything about the conversation is computed from them (§ talkOf).
+//   read             what a member has read is what it names, never what was sent to it: every delivery ends with the number of
+//                    its last entry, and the member's commands give that number back with `--read`, nothing being 0. A
+//                    command whose member may read a later entry records nothing, and gives it every one after that number.
 //   finished         a member has finished its review of the last draft, or its position, once it waits or answers after it.
 //   sealed           until every member has finished, no member reads what another wrote since the last draft; and before the
 //                    first draft, none reads another's position.
@@ -43,8 +46,8 @@
 //   thread/<n>.md         one entry. Its first line is `<seat's id> <kind>`, and a message follows. Its kind: a member's
 //                         `post`, a message; `wait`; `confirm`; or `redraft`; the secretary's `draft`, or `open` for one that
 //                         holds an open block, followed on that line by the digest (§ digestOf) of its copy in `drafts/`.
-//   seen/<id>.json        the numbers of the entries the member has been given.
-//   waits/<id>.json       the last wait of the seat, while nothing has ended it: its `token` and `at`, its time.
+//   waits/<id>.json       the last wait of the seat, while nothing has ended it: its `token`; `at`, its time; and `read`, the
+//                         number its command named.
 //   waits/<token>         made by the one hook that holds that wait.
 //   members/<id>/         the member: its position, its evidence, its scratch.
 //   draft/                the secretary's working draft: `commit.md`, `files/`, `messages/`.
@@ -63,7 +66,7 @@
 //                         each draft without open blocks that holds files.
 //
 //   Every file and folder written here appears whole or not at all, under a name beginning with a dot until it is whole:
-//   an interrupted command is run again. An entry is a command's last write, and takes the number after the last one it
+//   an interrupted command, or one whose result was lost, is run again. An entry is a command's last write, and takes the number after the last one it
 //   read, or, when another took it meanwhile, is decided again on the thread as it then stands: so no command writes on
 //   what it has not read, and none needs a lock.
 //
@@ -72,7 +75,8 @@
 //   A seat with nothing to do runs `council wait`; `confirm` and `redraft` wait too. When there is something for it, the
 //   command prints it. Otherwise it prints a line that ends in a mark, and the hook a plugin runs after every shell command
 //   finds the mark and calls `hold`, which keeps that result back until there is something, so the seat waits inside its
-//   turn. A mark is held once, within a minute of its wait. A seat that reads the line itself has no hook, and says so.
+//   turn. A mark is held once, within a minute of its wait. A seat that reads the line itself waits again, and has no hook when it
+//   then reads it again.
 //
 // WHAT RP.MJS KEEPS
 //
@@ -99,7 +103,7 @@
 //     For `rp next --apply`, for `rp land --role <the secretary>`, which counts a turn once, and for `rp start --apply`,
 //     which clears the count and returns whether the round goes on: false when it is out of drafts or its folder is missing.
 //   checksOf(folder)
-//     The records of a review, a list of { guardrail, folder, stands }: `stands`, its outcome is passed, so nobody runs it
+//     The records of a review, none in a producer council, a list of { guardrail, folder, stands }: `stands`, its outcome is passed, so nobody runs it
 //     again. A record is reused when a check of the same guardrail, by the same text, on the same files passed, in any round
 //     of the council; otherwise the runner gets a new one, or this round's own that still has no outcome.
 //   requirePosted(folder, stop)
@@ -247,7 +251,7 @@ const copyPath = (folder, n, digest) => join(folder, "drafts", `${n}-${digest.sl
 const checksIn = (folder) => join(folder, "checks"), assignedPath = (folder, name) => join(checksIn(folder), `${name}.json`);
 const roundPath = (folder) => join(folder, "round.json");
 const entryPath = (folder, n) => join(pathsOf(folder).thread, `${n}.md`);
-const seenPath = (folder, id) => join(folder, "seen", `${id}.json`), waitPath = (folder, id) => join(folder, "waits", `${id}.json`);
+const waitPath = (folder, id) => join(folder, "waits", `${id}.json`);
 
 export const newRoundFolder = (rounds) => nextIn(rounds);
 export const earlierRounds = (folder) => numbersIn(dirname(folder)).filter((n) => n < Number(basename(folder))).map((n) => join(dirname(folder), String(n)));
@@ -294,11 +298,14 @@ function entriesOf(folder, { members }) {
   let names;
   try { names = readdirSync(pathsOf(folder).thread); }
   catch (error) { if (error.code === "ENOENT") return []; fail(`cannot read ${pathsOf(folder).thread}: ${error.message}`); }
-  let drafts = 0;
+  let drafts = 0, last = null;
   return names.filter((name) => /^[1-9]\d*\.md$/.test(name)).map((_, i) => {
     const n = i + 1, path = entryPath(folder, n), text = textOf(path) ?? fail(`cannot read ${path}: missing, and the thread holds a later entry`);
     const [first] = text.split("\n", 1), [, seat, said, drafted, digest] = first.match(ENTRY) ?? [];
     if (!(drafted ? seat === SECRETARY : members.includes(seat))) fail(`${path}: its first line names no entry of this council: ${first}`);
+    if ((said === "confirm" || said === "redraft") && !last) fail(`${path}: it answers a draft, and the thread holds none before it`);
+    if (said === "confirm" && last === "open") fail(`${path}: it confirms a draft with open blocks`);
+    last = drafted ?? last;
     return { n, path, seat, kind: said ?? drafted, message: text.slice(first.length + 1), ...(drafted ? { digest, draft: ++drafts, copy: copyPath(folder, drafts, digest) } : {}) };
   });
 }
@@ -321,25 +328,15 @@ function talkOf({ members }, entries) {
     if (drafts >= MAX_DRAFTS) return "Stalled";
     return !posts.length || members.some((id) => written(id) >= MAX_MESSAGES) ? "Settle" : "Revise";
   };
+  // What a seat may read of what the others wrote: the secretary all of it.
+  const open = (id) => entries.filter((entry) => (isPost(entry) || isDraft(entry)) && entry.seat !== id
+    && (id === SECRETARY || (draft && (entry.n <= draft.n || opened < Infinity))));
   return {
     draft, drafts, posts, idle, answerOf, written, due: next(), sealed: opened === Infinity, finished: (id) => finishes[members.indexOf(id)] < Infinity,
-    // What a seat may read of what the others wrote: the secretary all of it.
-    open: (id) => entries.filter((entry) => (isPost(entry) || isDraft(entry)) && entry.seat !== id
-      && (id === SECRETARY || (draft && (entry.n <= draft.n || opened < Infinity)))),
+    open, unread: (id, read) => open(id).filter(({ n }) => n > read), known: (id) => entries.filter((entry) => (isPost(entry) && entry.seat === id) || open(id).includes(entry)),
   };
 }
 const talkIn = (folder, round) => talkOf(round, entriesOf(folder, round));
-
-// The numbers of the entries a member has been given, and what it may read and has not.
-function seenBy(folder, id) {
-  const path = seenPath(folder, id), text = textOf(path), malformed = (reason) => fail(`${path}: ${reason}`);
-  const seen = text === null ? [] : jsonOf(text, malformed);
-  return Array.isArray(seen) && seen.every(Number.isInteger) ? seen : malformed("must be a list of numbers");
-}
-function unreadBy(folder, id, talk) {
-  const seen = new Set(seenBy(folder, id));
-  return talk.open(id).filter(({ n }) => !seen.has(n));
-}
 
 export function requirePosted(folder, stop = fail) {
   const { draft } = talkIn(folder, readRound(folder));
@@ -367,7 +364,7 @@ export function endTurn(folder) {
   const round = readRound(folder);
   if (!round?.secretary.woken) return;
   const { ended, entries: before } = round.secretary, entries = entriesOf(folder, round).length;
-  writeRound(folder, { ...round, secretary: { woken: false, ended: ended && before === entries ? ended + 1 : 1, entries } });
+  writeRound(folder, { ...round, secretary: { woken: false, ended: before === entries ? ended + 1 : 0, entries } });
 }
 export function continueRound(folder) {
   const round = readRound(folder);
@@ -408,15 +405,17 @@ function recordsFor(folder, round, files, sameFiles, make) {
     return record;
   });
 }
-// The records assigned to a draft, by its copy's name, or to a review's `commit`; none when it has none.
+// The records assigned to a draft, by its copy's name, or to a review's `commit`.
 const COMMIT = "commit";
 function assignedTo(folder, name) {
-  const path = assignedPath(folder, name), text = textOf(path), malformed = (reason) => fail(`${path}: ${reason}`), records = text === null ? [] : jsonOf(text, malformed);
+  const path = assignedPath(folder, name), malformed = (reason) => fail(`${path}: ${reason}`), records = jsonOf(textOf(path) ?? fail(`cannot read ${path}: missing`), malformed);
   return Array.isArray(records) && records.every((record) => typeof record === "string" && isAbsolute(record)) ? records : malformed("must be a list of absolute paths");
 }
+// Whether a producer council's draft has checks: it can be confirmed and holds files.
+const checked = (round, { kind, copy }) => kind !== "open" && round.guardrails.length > 0 && filesIn(join(copy, "files")).length > 0;
 // The records that answer for the draft the members have, or for a review's commit.
-const currentChecks = (folder, round, { draft }) => assignedTo(folder, round.role === REVIEWER ? COMMIT : basename(draft.copy));
-export const checksOf = (folder) => assignedTo(folder, COMMIT).map((record) => ({ guardrail: checkOf(record).guardrail, folder: record, stands: stands(record) }));
+const currentChecks = (folder, round, { draft }) => round.role === REVIEWER ? assignedTo(folder, COMMIT) : checked(round, draft) ? assignedTo(folder, basename(draft.copy)) : [];
+export const checksOf = (folder) => (readRound(folder).role === REVIEWER ? assignedTo(folder, COMMIT) : []).map((record) => ({ guardrail: checkOf(record).guardrail, folder: record, stands: stands(record) }));
 
 // --- opening ----------------------------------------------------------------------
 
@@ -444,7 +443,7 @@ const QUIET = "Every member waits, and nobody has anything left to read: the cou
 const AGAIN = "Nothing new yet: run council wait again.";
 // The longest text of messages given whole; longer ones are given by their paths. How long the secretary's news of a
 // confirmed draft waits for the members to end their turns, and how long it waits before it hears how the members are.
-const MAX_TEXT = 20000, GRACE = 20e3, REPORT = 15 * 60e3;
+const MAX_TEXT = 20000, GRACE = 20e3, REPORT = 5 * 60e3;
 
 // Messages as text: each headed by who wrote it, a draft by its copy.
 function messagesText(entries) {
@@ -452,27 +451,26 @@ function messagesText(entries) {
   const whole = entries.map(({ message }, i) => `${heads[i]}\n${message.trim()}`).join("\n\n");
   return whole.length <= MAX_TEXT ? whole : `Read each file whole:\n${entries.map(({ path }, i) => `${heads[i]}\n${path}`).join("\n")}`;
 }
-// Gives a member what it had not read, which counts as read from here on. A draft it had not read brings its checks.
-function deliver(folder, round, id, talk, unread) {
-  const checks = round.role !== REVIEWER && unread.some(isDraft) ? currentChecks(folder, round, talk).map((record) => ({ record, name: checkOf(record).guardrail, stands: stands(record) })) : [];
+// `entries` as a member is given them, with the number to name once it has read them. A draft among them brings its checks.
+function given(folder, round, id, talk, entries) {
+  const checks = round.role !== REVIEWER && entries.includes(talk.draft) ? currentChecks(folder, round, talk).map((record) => ({ record, name: checkOf(record).guardrail, stands: stands(record) })) : [];
   const running = id === runnerOf(round.members) ? checks.filter((check) => !check.stands) : [], read = checks.filter((check) => !running.includes(check));
   const named = (list) => list.map(({ name, record }) => `${name} — ${record}`).join("\n");
-  const text = [messagesText(unread), running.length && `Guardrails you run on this draft for the whole council, before you confirm it:\n${named(running)}`,
-    read.length && `Guardrails that run once, and the record of each:\n${named(read)}`].filter(Boolean).join("\n\n");
-  const seen = [...new Set([...seenBy(folder, id), ...unread.map(({ n }) => n)])].sort((a, b) => a - b);
-  writeWhole(seenPath(folder, id), (scratch) => writeFileSync(scratch, jsonText(seen)));
-  return text;
+  const last = talk.open(id).at(-1)?.n ?? 0;
+  return [messagesText(entries), running.length && `Guardrails you run on this draft for the whole council, before you confirm it:\n${named(running)}`,
+    read.length && `Guardrails that run once, and the record of each:\n${named(read)}`,
+    `Once you have read this, give --read ${last} in each command, until another number comes.`].filter(Boolean).join("\n\n");
 }
-// What there is for a seat now, as text, or null when it has to wait.
-function newsFor(folder, id) {
+// What there is for a seat now, a member having read up to entry `read`, as text, or null when it has to wait.
+function newsFor(folder, id, read) {
   const round = readRound(folder);
   if (!round) return ENDED;
   const entries = entriesOf(folder, round), talk = talkOf(round, entries), { due } = talk;
   if (due === "Stalled") return STALLED;
   if (id !== SECRETARY) {
     if (due === "Confirmed") return CONFIRMED;
-    const unread = unreadBy(folder, id, talk);
-    if (unread.length) return deliver(folder, round, id, talk, unread);
+    const unread = talk.unread(id, read);
+    if (unread.length) return given(folder, round, id, talk, unread);
     return talk.draft && !due && round.members.every(talk.idle) && !talk.answerOf(id) ? QUIET : null;
   }
   if (due === "Confirmed") return Date.now() - statSync(entries.at(-1).path).mtimeMs < GRACE ? null : CONFIRMED;
@@ -480,13 +478,13 @@ function newsFor(folder, id) {
   const answers = talk.draft ? `\n\nAnswers: ${round.members.map((each) => `${each} ${talk.answerOf(each)}`).join(", ")}.` : "";
   return `Your step: ${due}. The next draft is draft ${talk.drafts + 1}.${answers}\n\n${talk.posts.length ? messagesText(talk.posts) : "No member wrote about this draft."}`;
 }
-// The members' state, for a secretary that has waited long: who works, and how long since it last wrote a file.
+// The members' state, for a secretary that has waited long: who has not finished, and how long since it last wrote a file.
 function reportOf(folder) {
   const round = readRound(folder), entries = entriesOf(folder, round), talk = talkOf(round, entries);
   const lines = round.members.map((id) => {
     if (talk.draft ? talk.idle(id) : talk.finished(id)) return `${id} waits`;
-    const own = pathsOf(folder).member(id), files = [...entries.filter(({ seat }) => seat === id).map(({ path }) => path), seenPath(folder, id), ...filesIn(own).map((rel) => join(own, rel))].filter((path) => existsSync(path));
-    return `${id} works${files.length ? `, and last wrote ${Math.round((Date.now() - Math.max(...files.map((path) => statSync(path).mtimeMs))) / 60e3)} minutes ago` : ", and has written nothing"}`;
+    const own = pathsOf(folder).member(id), files = [...entries.filter(({ seat }) => seat === id).map(({ path }) => path), ...filesIn(own).map((rel) => join(own, rel))].filter((path) => existsSync(path));
+    return `${id} has not finished${files.length ? `, and last wrote ${Math.round((Date.now() - Math.max(...files.map((path) => statSync(path).mtimeMs))) / 60e3)} minutes ago` : ", and has written nothing"}`;
   });
   return `Nothing for you yet. ${lines.join("; ")}. See to the members as your profile says, then run council wait again.`;
 }
@@ -497,33 +495,35 @@ function reportOf(folder) {
 // often it looks.
 const MARK_LIFE = 60e3, HOLD = 3.5 * 3600e3, POLL = 1000;
 const MARK = "[rp-council-wait ", MARKED = /^.*\[rp-council-wait (\{[^\n]*?\})\]/m;
-const UNHELD = "There is nothing for you yet, and this wait was not held: this session lacks the hook of the Radical Pipelines plugin. Report it as a blocker, and stop.";
+const UNHELD = "There is nothing for you yet, and this wait was not held, or was cut off. Run council wait again, as you last ran it. When this line comes back at once, this session lacks the hook of the Radical Pipelines plugin: report that as a blocker, and stop.";
 const waitOf = (folder, id) => { const text = textOf(waitPath(folder, id)); return text === null ? null : jsonOf(text, (reason) => fail(`${waitPath(folder, id)}: ${reason}`)); };
 const endWait = (folder, id) => rmSync(waitPath(folder, id), { force: true });
 
 // What `text`, a shell command's output, becomes: when it holds the mark of a wait nobody holds yet, the promise of the
 // text with what came for the seat in the mark's place; else null. Null too when `gone()` says that nobody waits for the
-// result any more, or when the seat has run another command: what comes is then left for it to read. For the hooks.
+// result any more, or when the seat has run another command: what comes is given to its next command. For the hooks.
 export async function hold(text, { gone = () => false, limit = HOLD, report = REPORT, poll = POLL } = {}) {
   const mark = text.includes(MARK) && text.match(MARKED);
   if (!mark) return null;
   let folder, seat, token;
   try { ({ folder, seat, token } = JSON.parse(mark[1])); } catch { return null; }
   if (![folder, seat, token].every((value) => typeof value === "string") || !isAbsolute(folder) || !MEMBER_ID.test(seat) || !/^[0-9a-f]+$/.test(token)) return null;
-  const mine = () => waitOf(folder, seat)?.token === token, claim = join(folder, "waits", token), given = (news) => text.replace(mark[0], () => news);
+  const mine = () => { const wait = waitOf(folder, seat); return wait?.token === token ? wait : null; }, claim = join(folder, "waits", token), replaced = (news) => text.replace(mark[0], () => news);
   const since = Date.now();
+  let held = false;
   try {
-    if (!mine() || since - waitOf(folder, seat).at > MARK_LIFE) return null;
-    try { closeSync(openSync(claim, "wx")); } catch (error) { if (error.code === "EEXIST") return null; throw error; }
+    if (!(since - mine()?.at <= MARK_LIFE)) return null;
+    try { closeSync(openSync(claim, "wx")); held = true; } catch (error) { if (error.code === "EEXIST") return null; throw error; }
     for (;;) {
-      if (!existsSync(folder)) return given(ENDED);
-      if (gone() || !mine()) return null;
-      const waited = Date.now() - since, news = newsFor(folder, seat) ?? (seat === SECRETARY && waited >= report ? reportOf(folder) : waited >= limit ? AGAIN : null);
-      if (news) { endWait(folder, seat); return given(news); }
+      if (!existsSync(folder)) return replaced(ENDED);
+      const wait = mine();
+      if (gone() || !wait) return null;
+      const waited = Date.now() - since, news = newsFor(folder, seat, wait.read) ?? (seat === SECRETARY && waited >= report ? reportOf(folder) : waited >= limit ? AGAIN : null);
+      if (news) { endWait(folder, seat); return replaced(news); }
       await new Promise((done) => { setTimeout(done, poll); });
     }
-  } catch (error) { return given(`rp: ${error.message}`); }
-  finally { rmSync(claim, { force: true }); }
+  } catch (error) { return replaced(`rp: ${error.message}`); }
+  finally { if (held) rmSync(claim, { force: true }); }
 }
 
 // --- commands ---------------------------------------------------------------------
@@ -536,7 +536,15 @@ function turnOf(args, command) {
   const seats = [...round.members, SECRETARY], id = seats.find((each) => roleNameOf(round.role, each) === seat);
   if (!id) wrong(command, `${seat} has no seat in this council`, `give --role your own role name: ${seats.map((each) => roleNameOf(round.role, each)).join(", ")}`);
   endWait(folder, id);
-  return { folder, round, id };
+  return { folder, round, id, read: readOf(args, command, id, talkIn(folder, round)) };
+}
+// The number of the last entry a member says it has read: 0, or that of one it was given, which its own is not.
+function readOf({ read: given = null }, command, id, talk) {
+  if (given === null) return 0;
+  if (id === SECRETARY) wrong(command, "--read is a member's", "run the command again without --read");
+  const read = /^\d+$/.test(given) ? Number(given) : NaN;
+  return read === 0 || talk.open(id).some(({ n }) => n === read) ? read
+    : wrong(command, `--read ${given} is no message this round gave you`, "give the number your last messages of this round ended with, or 0 when it gave you none");
 }
 function memberTurnOf(args, command) {
   const turn = turnOf(args, command);
@@ -555,12 +563,15 @@ function enter({ folder, round, id }, message, decide) {
     if (!taken) return entries.length + 1;
   }
 }
-// Refuses what a member writes when the thread is past it, or holds what it has not read.
-function requireCurrent({ folder, id }, command, talk) {
+// Refuses what a member writes when the thread holds what it has not read, and gives it that.
+function requireRead({ folder, round, id, read }, command, talk) {
+  const unread = talk.unread(id, read), count = unread.length;
+  if (count) wrong(command, `the thread holds ${count} ${count === 1 ? "message" : "messages"} after the last one you say you have read. This command recorded nothing`, `read ${count === 1 ? "it" : "them"}, and then run what still holds:\n\n${given(folder, round, id, talk, unread)}`);
+}
+// Refuses what a member writes when the thread is past it.
+function requireCurrent(command, talk) {
   if (talk.due === "Confirmed" || talk.due === "Stalled") wrong(command, "the conversation is over. This command recorded nothing", "end your turn");
   if (talk.due) wrong(command, "every member has answered, and the secretary is writing the next draft. This command recorded nothing", "run council wait");
-  const unread = unreadBy(folder, id, talk).length;
-  if (unread) wrong(command, `the thread holds ${unread} ${unread === 1 ? "message" : "messages"} you have not read. This command recorded nothing`, "run council read, and then what still holds");
 }
 // The message `--body` gives: the bytes of the file it names, against the process directory, or of standard input for `-`.
 function messageOf(args, command) {
@@ -589,8 +600,8 @@ async function freeze({ folder, round }, command, { drafts }, accept) {
   const copying = (action) => { try { action(); } catch (error) { if (error instanceof RpError) throw error; fail(`cannot copy ${draft}: ${error.message}`); } };
   try {
     copying(() => { mkdirSync(dirname(scratch), { recursive: true }); copyWhole(draft, scratch); copyWhole(map, join(scratch, "map.md")); });
-    const checked = await accept(scratch), digest = digestOf(scratch), copy = copyPath(folder, drafts + 1, digest), files = join(scratch, "files");
-    if (checked && round.role !== REVIEWER && filesIn(files).length) {
+    const confirmable = await accept(scratch), digest = digestOf(scratch), copy = copyPath(folder, drafts + 1, digest), files = join(scratch, "files");
+    if (round.role !== REVIEWER && checked(round, { kind: confirmable ? "draft" : "open", copy: scratch })) {
       const records = recordsFor(folder, round, digestOf(files), null, (record, check) => writeWhole(record, (made) => { mkdirSync(made); writeFileSync(join(made, "check.json"), check); }));
       writeWhole(assignedPath(folder, basename(copy)), (made) => writeFileSync(made, jsonText(records)));
     }
@@ -601,12 +612,11 @@ async function freeze({ folder, round }, command, { drafts }, accept) {
 
 const say = (text) => void process.stdout.write(`${text}\n`);
 // Says `done`, if anything, then what there is for the seat, or the mark of its wait.
-function waiting({ folder, id }, done = "") {
-  const news = newsFor(folder, id), before = done && `${done}\n\n`;
+function waiting({ folder, id, read }, done = "") {
+  const news = newsFor(folder, id, read), before = done && `${done}\n\n`;
   if (news) return say(`${before}${news}`);
   const token = createHash("sha256").update(`${id} ${process.pid} ${Date.now()} ${Math.random()}`).digest("hex").slice(0, 32);
-  writeWhole(waitPath(folder, id), (scratch) => writeFileSync(scratch, jsonText({ token, at: Date.now() })));
-  mkdirSync(join(folder, "waits"), { recursive: true });
+  writeWhole(waitPath(folder, id), (scratch) => writeFileSync(scratch, jsonText({ token, at: Date.now(), read })));
   say(`${before}${UNHELD} ${MARK}${JSON.stringify({ folder, seat: id, token })}]`);
 }
 
@@ -615,7 +625,8 @@ async function cmdPost(args, publishable) {
   if (id === SECRETARY) return postDraft(args, turn, command, publishable);
   if (args.open) wrong(command, "--open is the secretary's, for a draft that holds an open block", "run the command again without --open");
   const message = messageOf(args, command), decide = (talk) => {
-    requireCurrent(turn, command, talk);
+    requireRead(turn, command, talk);
+    requireCurrent(command, talk);
     if (!talk.draft && round.role === REVIEWER) requireChecks(turn, command, talk, OUTCOMES, "run in your worktree");
     if (talk.draft && talk.written(id) >= MAX_MESSAGES) wrong(command, `you have written ${MAX_MESSAGES} messages on this draft, all it takes. This command recorded nothing`, "run council confirm, or council redraft, after which the secretary settles what is still open");
     return "post";
@@ -640,19 +651,21 @@ async function postDraft(args, turn, command, publishable) {
   say(`draft ${before.drafts + 1} posted. Run council wait.`);
 }
 
+// Gives a seat every message it wrote or may read, and a member where it stands: all that a seat which lost its context needs.
 function cmdRead(args) {
-  const { folder, round, id } = turnOf(args, "council read"), talk = talkIn(folder, round);
-  if (args.all || id === SECRETARY) return say(talk.open(id).map(({ path }) => path).join("\n") || "The thread holds nothing you may read yet.");
-  const unread = unreadBy(folder, id, talk);
-  say(unread.length ? deliver(folder, round, id, talk, unread) : "Nothing new.");
+  const { folder, round, id } = turnOf(args, "council read"), talk = talkIn(folder, round), known = talk.known(id);
+  if (id === SECRETARY) return say(known.length ? messagesText(known) : "The thread holds nothing yet.");
+  const answer = talk.answerOf(id), what = talk.draft ? `your review of draft ${talk.drafts}` : "your position";
+  const stands = talk.finished(id) ? `You have finished ${what}${answer ? `, and your answer, ${answer}, stands` : ""}.` : `You have not finished ${what}.`;
+  say(`${known.length ? given(folder, round, id, talk, known) : "The thread holds nothing you may read yet."}\n\n${stands}`);
 }
 function cmdWait(args) {
   const command = "council wait", turn = turnOf(args, command), { folder, round, id } = turn;
   if (id !== SECRETARY) enter(turn, "", (talk) => {
     if (!talk.draft && !talk.written(id)) wrong(command, "your position is not in the thread", "post it with council post, then run council wait");
-    if (unreadBy(folder, id, talk).some(isDraft)) return null;
+    if (talk.unread(id, turn.read).length) return null;
     // It finishes the member's review, or says that it has read what came since.
-    return !talk.due && (!talk.finished(id) || (talk.draft && !talk.idle(id) && !unreadBy(folder, id, talk).length)) ? "wait" : null;
+    return !talk.due && (!talk.finished(id) || (talk.draft && !talk.idle(id))) ? "wait" : null;
   });
   waiting(turn);
 }
@@ -662,8 +675,9 @@ function answer(args, command, kind, accept, done) {
   const turn = memberTurnOf(args, command), { id } = turn;
   enter(turn, "", (talk) => {
     if (!talk.draft) wrong(command, "there is no draft yet", "post your position with council post, then run council wait");
+    requireRead(turn, command, talk);
     if (talk.answerOf(id) === kind) return null;
-    requireCurrent(turn, command, talk);
+    requireCurrent(command, talk);
     accept(turn, talk);
     return kind;
   });
@@ -681,15 +695,15 @@ function cmdConfirm(args) {
 function cmdRedraft(args) {
   const command = "council redraft";
   answer(args, command, "redraft", (turn, talk) => {
-    if (talk.draft.kind !== "open" && !talk.posts.length) wrong(command, "nobody has asked for a change in this draft", "post the change you want, or run council confirm");
+    if (talk.draft.kind !== "open" && !talk.known(turn.id).some((entry) => talk.posts.includes(entry))) wrong(command, "you have read no change asked for in this draft", "post the change you want, or run council confirm, or council wait");
   }, "You ask for the next draft.");
 }
 
-const SEATED = { "--role": "value" };
+const SEATED = { "--role": "value" }, READING = { ...SEATED, "--read": "value" };
 export const COUNCIL_COMMANDS = {
-  "council post": { run: cmdPost, usage: "council post <council folder> --role <seat> --body <file | -> [--open]", options: { ...SEATED, "--body": "value", "--open": "flag" } },
-  "council read": { run: cmdRead, usage: "council read <council folder> --role <seat> [--all]", options: { ...SEATED, "--all": "flag" } },
-  "council wait": { run: cmdWait, usage: "council wait <council folder> --role <seat>", options: SEATED },
-  "council confirm": { run: cmdConfirm, usage: "council confirm <council folder> --role <seat>", options: SEATED },
-  "council redraft": { run: cmdRedraft, usage: "council redraft <council folder> --role <seat>", options: SEATED },
+  "council post": { run: cmdPost, usage: "council post <council folder> --role <seat> --body <file | -> [--read <n>] [--open]", options: { ...READING, "--body": "value", "--open": "flag" } },
+  "council read": { run: cmdRead, usage: "council read <council folder> --role <seat>", options: SEATED },
+  "council wait": { run: cmdWait, usage: "council wait <council folder> --role <seat> [--read <n>]", options: READING },
+  "council confirm": { run: cmdConfirm, usage: "council confirm <council folder> --role <seat> [--read <n>]", options: READING },
+  "council redraft": { run: cmdRedraft, usage: "council redraft <council folder> --role <seat> [--read <n>]", options: READING },
 };

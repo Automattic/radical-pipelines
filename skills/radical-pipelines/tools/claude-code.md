@@ -24,7 +24,7 @@ When a role finishes, you receive its completion notification carrying its final
 
 ## Stop
 
-Stop a running role with `TaskStop` and its agent ID; its transcript stays. A finished role has nothing to stop.
+Stop a running role with `TaskStop` and its agent ID; its transcript stays. A finished role has nothing to stop. Find a council's member, which its secretary started, by the path of its assignment, as after a compaction.
 
 ## Health ticks
 

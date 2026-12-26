@@ -28,14 +28,21 @@ export function put(path, contents) {
   writeFileSync(path, contents);
 }
 
-// A seat runs `rp council <verb>`, with `message` as its body: the command's result.
+// A seat runs `rp council <verb>`, with `message` as its body: the command's result. A member names the last number it was given.
+const numbers = new Map();
 export function council(lines, seat, verb, message = null, ...options) {
-  const { folder, role } = commandOf(lines, seat);
-  return say(message ?? "", "council", verb, folder, "--role", role, ...(message === null ? [] : ["--body", "-"]), ...options);
+  const { folder, role } = commandOf(lines, seat), key = `${folder} ${role}`;
+  const read = verb !== "read" && numbers.has(key) ? ["--read", numbers.get(key)] : [];
+  const result = say(message ?? "", "council", verb, folder, "--role", role, ...(message === null ? [] : ["--body", "-"]), ...read, ...options);
+  const given = result.stdout.match(/ give --read (\d+) /);
+  if (given) numbers.set(key, given[1]);
+  return result;
 }
 const accepted = (result, what) => { if (result.status !== 0) throw new Error(`${what}: ${result.stderr}`); return result.stdout; };
-// A member posts its position and waits.
+// A member posts its position and waits: the round has given it nothing yet, also one held again in the same folder.
 export function position(lines, seat, message = `Position of ${seat}.\n`) {
+  const { folder, role } = commandOf(lines, seat);
+  numbers.delete(`${folder} ${role}`);
   accepted(council(lines, seat, "post", message), seat);
   accepted(council(lines, seat, "wait"), seat);
 }

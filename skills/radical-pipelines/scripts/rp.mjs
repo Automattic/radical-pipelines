@@ -1319,9 +1319,12 @@ function assignmentOf(ctx, wake, tip, reviewHead, round = null) {
   const at = (path) => join(worktree, folder, path);
 
   // The carried texts, expanded for the role, but for a guardrail's that the round keeps, expanded already for its record.
-  const { facts, keeps, expand } = factsOf(ctx, wake, tip), kept = round?.kept;
+  const { facts, keeps, expand } = factsOf(ctx, wake, tip);
+  // In a round, each guardrail it holds runs once, whatever the configuration says of it since, and a member applies the others.
+  const shared = round && !secretary ? Object.fromEntries(round.guardrails.map(({ name }) => [name, { ...config.guardrails[name], profiles: [role.profile] }])) : {};
+  const applied = Object.fromEntries(Object.entries(config.guardrails).filter(([name]) => !Object.hasOwn(shared, name)));
   const carried = {
-    guardrails: carriedOf(config, "guardrails", role.profile, expand("guardrails"), kept),
+    guardrails: carriedOf({ guardrails: applied }, "guardrails", role.profile, expand("guardrails")),
     resources: carriedOf(config, "resources", role.profile, expand("resources")),
     "commit-format": config.commitFormat === null ? "An imperative subject line." : expand("commit-format")(config.commitFormat),
     brief: member?.brief ? expand("brief")(member.brief) : "",
@@ -1334,7 +1337,7 @@ function assignmentOf(ctx, wake, tip, reviewHead, round = null) {
   // A member of a council of several writes in its own folder of the council folder.
   const own = round && !secretary ? pathsOf(round.folder).member(member.id) : null;
   const values = {
-    ...facts, ...carried, council: Boolean(own),
+    ...facts, ...carried, council: Boolean(own), "once-rules": carriedOf({ guardrails: shared }, "guardrails", role.profile, expand("guardrails"), round?.kept),
     facts: carries.some((key) => keeps[key]?.size) ? FACTS.map((name) => `- \`{${name}}\`: ${facts[name]}`.trimEnd()) : [],
     "turn-commit": tip,
     rp: RP,
@@ -1379,7 +1382,7 @@ function assignmentOf(ctx, wake, tip, reviewHead, round = null) {
     return fill(template, given, path);
   };
   const seated = round || secretary ? { ...seatValuesOf(wake, round, { artifact, at, later }), ...values } : values;
-  const text = secretary ? filled(SECRETARY, { ...seated, ...secretaryValuesOf(wake, round, artifact) }) : own ? `${filled(templateName, seated)}\n${filled("council-member", { ...seated, ...memberValuesOf(wake, round, artifact, config) })}` : filled(templateName, values);
+  const text = secretary ? filled(SECRETARY, { ...seated, ...secretaryValuesOf(wake, round, artifact) }) : own ? `${filled(templateName, seated)}\n${filled("council-member", { ...seated, ...memberValuesOf(wake, round, artifact) })}` : filled(templateName, values);
   files.unshift([join(gitDir, "rp", `${wake.profile}.md`), text]);
   return files;
 }
@@ -1397,7 +1400,7 @@ function seatValuesOf({ name, role, turn }, round, { artifact, at, later }) {
 }
 // A member's own. The first member runs each guardrail that runs once whose record does not stand, and every other member
 // reads its record. A review's are known when the round opens; a producer council's come with each draft (council.mjs).
-function memberValuesOf({ role, member }, { folder, members, guardrails }, artifact, config) {
+function memberValuesOf({ member }, { folder, members, guardrails }, artifact) {
   const runner = member.id === runnerOf(members), checks = checksOf(folder), running = runner ? checks.filter((check) => !check.stands) : [];
   const named = ({ guardrail, folder: record }) => `${guardrail} — ${record}`;
   return {
@@ -1405,7 +1408,6 @@ function memberValuesOf({ role, member }, { folder, members, guardrails }, artif
     "member-folder": pathsOf(folder).member(member.id),
     "published-supporting-folder": artifact ? supportingOf(artifact) : "",
     runner, "once-run": running.map(named), "once-read": checks.filter((check) => !running.includes(check)).map(named),
-    "all-apply": guardrailsOf(config, role.profile, { once: false }).map(({ name }) => name),
     "once-drafts": artifact ? guardrails.map(({ name }) => name) : [],
   };
 }
@@ -1414,23 +1416,23 @@ function secretaryValuesOf({ role }, round, artifact) {
   const paths = round && pathsOf(round.folder);
   return {
     members: round ? round.seats.map(({ name, member, profile, model, subagentModel, worktree, assignment }) => [`### ${member.id}`, "", `- Instance name: ${round.pipeline} ${profile} ${member.id}`, `- Profile: ${profile}`,
-      `- Model: ${model ?? "yours"}`, ...(subagentModel ? [`- Subagent model: ${subagentModel}`] : []), `- Worktree: ${worktree}`, `- Assignment: ${assignment}`, `- Folder: ${paths.member(member.id)}`].join("\n")) : [],
+      `- Model: ${model ?? "the orchestrator's"}`, ...(subagentModel ? [`- Subagent model: ${subagentModel}`] : []), `- Worktree: ${worktree}`, `- Assignment: ${assignment}`, `- Folder: ${paths.member(member.id)}`].join("\n")) : [],
     mechanics: round?.mechanics ?? "",
     "council-folder": round?.folder ?? "", draft: paths?.draft ?? "", map: paths?.map ?? "",
     documents: artifact ? [artifact.path, `${supportingOf(artifact)}/`] : [],
   };
 }
-// How a secretary starts, wakes, and stops its members in the agentic coding tool `tool`: the sections of the skill's file
+// How a secretary starts and wakes its members in the agentic coding tool `tool`: the sections of the skill's file
 // for that tool that say how the orchestrator does it with its roles.
-const TOOLS = fileURLToPath(new URL("../tools/", import.meta.url)), MECHANICS = ["Spawn", "Resume", "Find a role after a compaction", "Turn end", "Stop"];
+const TOOLS = fileURLToPath(new URL("../tools/", import.meta.url)), MECHANICS = ["Spawn", "Resume", "Find a role after a compaction", "Turn end"];
 function mechanicsOf(tool) {
   const known = readdirSync(TOOLS).filter((name) => name.endsWith(".md")).map((name) => name.slice(0, -".md".length)).sort();
   if (!known.includes(tool)) misused("next", `${tool ? `--tool names no tool: ${tool}` : "--tool <tool> is required while a council of several members takes its turn"}: one of ${known.join(", ")}`);
   const path = join(TOOLS, `${tool}.md`), sections = readFileSync(path, "utf8").split(/^(?=## )/m);
   return MECHANICS.map((name) => `#${(sections.find((section) => section.startsWith(`## ${name}\n`)) ?? fail(`cannot read ${path}: it has no section ${name}`)).trimEnd()}`).join("\n\n");
 }
-// The profile's guardrails that a council runs `once`, or those every member applies, each `{ name, text }`.
-const guardrailsOf = (config, profile, { once }) => Object.entries(config.guardrails).filter(([, entry]) => Boolean(entry.once) === once && entry.profiles.includes(profile)).map(([name, { text }]) => ({ name, text }));
+// The profile's guardrails that a council runs `once`, each `{ name, text }`.
+const onceOf = (config, profile) => Object.entries(config.guardrails).filter(([, entry]) => entry.once && entry.profiles.includes(profile)).map(([name, { text }]) => ({ name, text }));
 
 // --- turn record ------------------------------------------------------------------
 
@@ -1908,7 +1910,7 @@ async function applyPlan(ctx, plan, tool) {
     ctx = { ...ctx, state: opened };
     // The guardrails that run once, as the runner is given them. The round keeps the texts it opened with.
     const { role, members, commit } = round, id = runnerOf(members), runner = plan.seats.find(({ member }) => member.id === id);
-    const { expand } = factsOf(ctx, runner, commit), guardrails = guardrailsOf(config, role.profile, { once: true }).map((each) => ({ ...each, text: expand("guardrails")(each.text) }));
+    const { expand } = factsOf(ctx, runner, commit), guardrails = onceOf(config, role.profile).map((each) => ({ ...each, text: expand("guardrails")(each.text) }));
     if (round.opening) {
       const own = `${folder}/threads`, sameFiles = (a, b) => Boolean(commitOf(root, a)) && !gitBytes(root, ["diff", "--name-only", a, b, "--", ".", `:(top,exclude,literal)${own}`]).length;
       await act(`open the round ${round.folder}`, () => openRound(round.folder, { role: role.name, pipeline: join(root, folder), commit, members, frontier: round.frontier, guardrails }, sameFiles));

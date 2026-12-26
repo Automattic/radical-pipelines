@@ -46,19 +46,19 @@ describe("the assignment of a member of a council", () => {
     pipeline(0, { councils: COUNCILS, models: { "spec-producer-b": { model: "other", "subagent-model": "tiny" } } });
     const lines = apply(), folder = councilFolder("spec-producer"), text = assignmentOf(lines, "spec-producer-secretary");
     has(text, ...["thread", "draft", "map.md"].map((path) => join(folder, path)), SPEC, "1-spec/spec/");
-    for (const [id, model] of [["a", "Model: yours\n"], ["b", "Model: other\n- Subagent model: tiny\n"]]) {
+    for (const [id, model] of [["a", "Model: the orchestrator's\n"], ["b", "Model: other\n- Subagent model: tiny\n"]]) {
       const { worktree, assignment } = wakeOf(lines, `spec-producer-${id}`);
       has(text, `### ${id}\n\n- Instance name: demo spec-producer ${id}\n- Profile: spec-producer\n- ${model}- Worktree: ${worktree}\n- Assignment: ${assignment}\n- Folder: ${join(folder, "members", id)}\n`);
     }
     assert.deepEqual(wakeOf(lines, "spec-producer-secretary").resources, []);
   });
 
-  it("tells the secretary how its tool starts, wakes, and stops a session, as the skill's file for the tool says it, and stops on a tool with none", () => {
+  it("tells the secretary how its tool starts and wakes a session, as the skill's file for the tool says it, and stops on a tool with none", () => {
     pipeline(0, { councils: COUNCILS });
     for (const tool of ["claude-code", "opencode"]) {
       const text = assignmentOf(plan("--apply", "--tool", tool), "spec-producer-secretary"), file = readFileSync(join(dirname(RP), "../tools", `${tool}.md`), "utf8");
-      for (const name of ["Spawn", "Resume", "Turn end", "Stop"]) has(text, `#${file.slice(file.indexOf(`## ${name}\n`)).split(/\n(?=## )/)[0].trimEnd()}\n`);
-      lacks(text, "## Health ticks", "## Models");
+      for (const name of ["Spawn", "Resume", "Find a role after a compaction", "Turn end"]) has(text, `#${file.slice(file.indexOf(`## ${name}\n`)).split(/\n(?=## )/)[0].trimEnd()}\n`);
+      lacks(text, "## Health ticks", "## Models", "## Stop");
     }
     for (const [args, reason] of [[[], /--tool <tool> is required while a council of several members takes its turn: one of claude-code, opencode/], [["--tool", "another"], /--tool names no tool: another: one of/]]) {
       const out = run("next", abs(PIPELINE), "--apply", ...args);
@@ -115,8 +115,8 @@ describe("the assignments of a council in a repository whose path a shell reads"
     pipeline(0, { councils: COUNCILS });
     const folder = councilFolder("spec-producer");
     // A command of a seat's assignment, run by a shell with `message` as its body.
-    const runAs = (seat, verb, message = "") => {
-      const command = assignmentOf(lines, seat).split("\n").find((line) => line.includes(` council ${verb} `)).replace("<file | ->", "-").replace(" [--open]", "").replace(" [--all]", "");
+    const runAs = (seat, verb, message = "", read = "0") => {
+      const command = assignmentOf(lines, seat).split("\n").find((line) => line.includes(` council ${verb} `)).replace("<file | ->", "-").replace(" [--open]", "").replace("<n>", read);
       const out = spawnSync("sh", ["-c", command], { encoding: "utf8", input: message });
       assert.equal(out.status, 0, out.stderr);
     };
@@ -124,7 +124,7 @@ describe("the assignments of a council in a repository whose path a shell reads"
     for (const seat of seated(lines)) { runAs(seat, "post", "Position.\n"); runAs(seat, "wait"); }
     draftIn(folder, specDraft());
     runAs("spec-producer-secretary", "post", "The draft.\n");
-    for (const seat of seated(lines)) { runAs(seat, "read"); runAs(seat, "confirm"); }
+    for (const seat of seated(lines)) { runAs(seat, "read"); runAs(seat, "confirm", "", "5"); }
     assert.ok(apply().includes("land spec-producer"));
   });
 });
@@ -138,8 +138,11 @@ describe("a guardrail that runs once, in a review", () => {
     assert.deepEqual(JSON.parse(readFileSync(join(record, "check.json"), "utf8")), { guardrail: "suite", text: `Run \`suite ${worktreeAt("demo-review-a")}\`.`, commit: git(root, "rev-parse", "demo-review").trim() });
     has(assignmentOf(lines, "reviewer-a"), `suite — ${record}`, "Write plainly.");
     has(assignmentOf(lines, "reviewer-b"), `suite — ${record}`, "Write plainly.");
-    // Each member is told which guardrails it applies whatever the others do.
-    for (const id of ["a", "b"]) assert.match(assignmentOf(lines, `reviewer-${id}`), /: prose$/m);
+    // The rule of the one that runs once is in the council's part alone, so nothing else tells a member to apply it.
+    for (const id of ["a", "b"]) {
+      const [own, shared] = assignmentOf(lines, `reviewer-${id}`).split("\n## Council\n");
+      has(own, "### prose\n"); lacks(own, "### suite\n"); has(shared, "### suite\n"); lacks(shared, "### prose\n");
+    }
   });
 
   it("is run by the first member listed, not the first by name", () => {
@@ -220,7 +223,7 @@ describe("a guardrail that runs once, in a producer council", () => {
 
   it("is named to every member with the round, comes with a draft that can be confirmed, and keeps the first member from confirming it until the record says passed", () => {
     const lines = drafted(), record = join(folder(), "checks/1");
-    for (const seat of [RUNNER, OTHER]) assert.match(assignmentOf(lines, seat), /runs? these.*: suite$/m);
+    for (const seat of [RUNNER, OTHER]) has(assignmentOf(lines, seat).split("\n## Council\n")[1], "### suite\n");
     assert.deepEqual(JSON.parse(readFileSync(join(record, "check.json"), "utf8")), { guardrail: "suite", text: `Run \`suite ${worktreeAt("demo-spec-a")}\`.`, commit: head(), files: digestOf(join(copyOf(folder()), "files")) });
     for (const seat of [RUNNER, OTHER]) has(council(lines, seat, "read").stdout, `suite — ${record}`);
     for (const says of [null, "blocked", "failed"]) {
@@ -271,6 +274,25 @@ describe("a guardrail that runs once, in a producer council", () => {
       }
       writeFileSync(turnRecord(), JSON.stringify({ ...JSON.parse(readFileSync(turnRecord(), "utf8")), round: null }));
       lacks(assignmentOf(apply(), RUNNER), `- rule: ${held}\n`);
+    });
+
+  // The guardrails once the round is open, and those each member then applies beside the round's own, `suite`.
+  const suite = { text: "Run `suite {worktree}`.", profiles: ["spec-producer"], once: true }, prose = { text: "Write plainly.", profiles: ["spec-producer"] };
+  for (const [what, guardrails, applied] of [
+    ["no longer runs once", { suite: { ...suite, once: undefined, text: "Another." }, prose }, ["prose"]], ["is gone", { prose }, ["prose"]], ["binds another profile", { suite: { ...suite, profiles: ["reviewer"] }, prose }, ["prose"]],
+    ["has another name", { tests: suite, prose }, ["tests", "prose"]], ["is joined by another", { suite, prose: { ...prose, once: true } }, ["prose"]],
+  ])
+    it(`stays the round's, under one instruction, when the project's ${what}`, () => {
+      pipeline(0, { councils: COUNCILS, ...once(["spec-producer"]) });
+      apply();
+      configure({ councils: COUNCILS, guardrails: JSON.parse(JSON.stringify(guardrails)) });
+      commitAll("the project changed");
+      const lines = apply();
+      for (const seat of [RUNNER, OTHER]) {
+        const named = assignmentOf(lines, seat).split("\n## Council\n").map((part) => [...part.matchAll(/^### (suite|prose|tests)$/gm)].map(([, name]) => name));
+        assert.deepEqual(named, [applied, ["suite"]]);
+        has(assignmentOf(lines, seat), "- rule: Run `suite ");
+      }
     });
 
   it("names each member's own seat where its text does, while the project's text is the round's", () => {

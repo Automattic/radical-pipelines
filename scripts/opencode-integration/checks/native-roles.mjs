@@ -138,7 +138,7 @@ export async function run(ctx) {
     assert.deepEqual({ member: modelOf(launch), helper: modelOf(task) }, { member: MODEL, helper: HELPER_MODEL });
   });
 
-  await runCheck(results, "a seat's wait holds its turn until there is something for it, and an interruption ends it with what comes left unread", async () => {
+  await runCheck(results, "a seat's wait holds its turn until there is something for it, and an interruption ends it", async () => {
     const [secretary, a, b] = council.seats;
     const folder = join(sandboxDir, "council-round");
     openRound(folder, { role: "spec-producer", pipeline: join(sandboxDir, "pipeline"), commit: "1".repeat(40), members: ["a", "b"], frontier: {}, guardrails: [] });
@@ -162,11 +162,10 @@ export async function run(ctx) {
 
     say("post", "a", "Position of a.\n");
     say("post", "b", "Position of b.\n");
-    const interrupted = await start(a, "a");
+    await start(a, "a");
     await until(() => holds("a"), "the plugin holds the member's wait");
     await request(server, "POST", `/api/session/${a.id}/interrupt`);
     await until(() => !holds("a"), "the interruption ends the member's wait");
-    assert.ok(interrupted);
 
     const waiting = await start(secretary, "secretary");
     await until(() => holds("secretary"), "the plugin holds the secretary's wait");

@@ -30,8 +30,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
-function council(verb, id, message) {
-  const out = spawnSync("node", [RP, "council", verb, folder, "--role", `spec-producer-${id}`, ...(message ? ["--body", "-"] : [])], { encoding: "utf8", input: message ?? "" });
+function council(verb, id, message, ...options) {
+  const out = spawnSync("node", [RP, "council", verb, folder, "--role", `spec-producer-${id}`, ...(message ? ["--body", "-"] : []), ...options], { encoding: "utf8", input: message ?? "" });
   assert.equal(out.status, 0, out.stderr);
   return out.stdout;
 }
@@ -43,6 +43,20 @@ function secretaryWaits() {
   council("wait", "a");
   const finish = () => council("wait", "b");
   return { stdout: council("wait", "secretary"), finish };
+}
+/** `a` has finished its review of a draft, and `finish()` opens `b`'s objection to it. */
+function memberWaits() {
+  secretaryWaits().finish();
+  mkdirSync(join(folder, "draft"));
+  writeFileSync(join(folder, "draft/commit.md"), "Write the spec\n");
+  writeFileSync(join(folder, "map.md"), "# Map\n");
+  council("post", "secretary", "The draft.\n", "--open");
+  const stdout = council("wait", "a", null, "--read", "5");
+  const finish = () => {
+    council("post", "b", "An objection.\n", "--read", "5");
+    council("wait", "b", null, "--read", "5");
+  };
+  return { stdout, finish };
 }
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(condition) {
@@ -93,6 +107,7 @@ describe("the opencode plugin's hook", () => {
     const { stdout } = secretaryWaits();
     const event = eventOf(stdout), result = after(event);
     await until(() => held(stdout));
+    await after(eventOf("Some output.\n"));
     fake.emit({ type: "session.execution.interrupted", data: { sessionID: "ses_2" } });
     await pause(1200);
     assert.ok(held(stdout));
@@ -144,12 +159,12 @@ describe("the Claude Code plugin's hook", () => {
     }
   });
 
-  test("ends, leaving what comes unread, once the process that waits for it is killed", async () => {
-    const { stdout, finish } = secretaryWaits(), { child } = start(eventOf(stdout));
+  test("ends once the process that waits for it is killed, and the member's next command gives it what came", async () => {
+    const { stdout, finish } = memberWaits(), { child } = start(eventOf(stdout));
     await until(() => held(stdout));
     child.kill("SIGKILL");
     await until(() => !held(stdout));
     finish();
-    assert.match(council("wait", "secretary"), /^Your step: Merge/);
+    assert.match(council("wait", "a"), /An objection\./);
   });
 });

@@ -178,9 +178,11 @@ describe("a round under way", () => {
     assert.equal(hold("design-doc-producer", { ...COMMIT, ...files(DESIGN, "# Design doc\n") }), "hook phase-completed 2\n");
   });
 
-  it("wakes its secretary again after a turn that ended before the round, stalls at the third with nothing new in the thread, and goes on after rp start", () => {
+  it("wakes its secretary again after a turn that ended before the round, stalls after three in a row with nothing new in the thread, and goes on after rp start", () => {
     pipeline(0, { councils: COUNCILS });
+    // A turn in which the thread got something new does not count.
     position(apply(), "spec-producer-a");
+    landRole("spec-producer-secretary");
     for (let n = 1; n <= 3; n++) {
       assert.deepEqual(woken(apply()), ["spec-producer-secretary"]);
       // Landing the turn twice counts it once.

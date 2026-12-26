@@ -28,8 +28,7 @@ function snapshot(folder) {
   return files;
 }
 
-// A round built directly in its council folder, its thread given as `[seat, kind, message]` entries; a member has been given
-// every entry before its own last one that it could read. Each draft holds one file, or `files`.
+// A round built directly in its council folder, its thread given as `[seat, kind, message]` entries; each draft holds one file, or `files`.
 function round(entries = [], { role = SPEC, members = ["a", "b"], n = 1, commit = C1, guardrails = [], secretary = { woken: false, ended: 0, entries: 0 }, files = { "1-spec/spec.md": "# Spec\n" } } = {}) {
   const folder = join(rounds, String(n));
   put(join(folder, "round.json"), JSON.stringify({ role, pipeline: "/repo/.pipelines/demo", commit, members, frontier: { action: "produce", target: "spec" }, guardrails, secretary }));
@@ -49,7 +48,9 @@ function round(entries = [], { role = SPEC, members = ["a", "b"], n = 1, commit 
   return folder;
 }
 const copyOf = (folder, n) => join(folder, "drafts", readdirSync(join(folder, "drafts")).find((name) => name.startsWith(`${n}-`)));
-const seen = (folder, id, ...numbers) => put(join(folder, "seen", `${id}.json`), JSON.stringify(numbers));
+// The number a member names, by its folder and id: the last one a command that was not refused gave it.
+const numbers = new Map();
+const reads = (folder, id, n) => numbers.set(`${folder} ${id}`, String(n));
 const kinds = (folder) => Object.keys(snapshot(join(folder, "thread"))).map((name) => parseInt(name, 10)).sort((a, b) => a - b).map((n) => readFileSync(join(folder, "thread", `${n}.md`), "utf8").split("\n", 1)[0].split(" ").slice(0, 2).join(" "));
 const POSITIONS = [["a", "post", "Position of a."], ["b", "post", "Position of b."], ["a", "wait"], ["b", "wait"]], DRAFT = ["secretary", "draft", "The draft."], OPEN = ["secretary", "open", "With OPEN-1."];
 const times = (n, ...items) => Array.from({ length: n }, () => items).flat();
@@ -62,9 +63,11 @@ async function command(name, folder, id, { message = "A message.", publishable =
   let stdout = "";
   // The test runner reports on this output in bytes, and a command prints text.
   process.stdout.write = (text, ...rest) => typeof text === "string" ? Boolean(stdout += text) : write.call(process.stdout, text, ...rest);
-  try { await COUNCIL_COMMANDS[`council ${name}`].run({ _: [folder], role: `${role}-${id}`, body: name === "post" ? file : null, open: false, all: false, ...args }, publishable); }
+  try { await COUNCIL_COMMANDS[`council ${name}`].run({ _: [folder], role: `${role}-${id}`, body: name === "post" ? file : null, read: name === "read" ? null : numbers.get(`${folder} ${id}`) ?? null, open: false, ...args }, publishable); }
   catch (error) { if (!(error instanceof RpError)) throw error; return `refused: ${error.message}`; }
   finally { process.stdout.write = write; }
+  const given = stdout.match(/ give --read (\d+) /);
+  if (given) reads(folder, id, given[1]);
   return stdout;
 }
 const MARK = /\[rp-council-wait /;
@@ -84,8 +87,8 @@ function drafting(folder, files = { "commit.md": "Write the spec\n", "files/1-sp
 }
 // A command in a process of its own: its exit status and its output.
 const DRIVER = `import { COUNCIL_COMMANDS } from ${JSON.stringify(SCRIPT)};
-  const [name, folder, role, body] = process.argv.slice(1);
-  Promise.resolve().then(() => COUNCIL_COMMANDS[name].run({ _: [folder], role, body, open: false, all: false }, () => new Promise((done) => setTimeout(done, 30, null)))).catch((error) => { console.error(error.message); process.exitCode = 1; });`;
+  const [name, folder, role, body, read] = process.argv.slice(1);
+  Promise.resolve().then(() => COUNCIL_COMMANDS[name].run({ _: [folder], role, body, read, open: false }, () => new Promise((done) => setTimeout(done, 30, null)))).catch((error) => { console.error(error.message); process.exitCode = 1; });`;
 const inProcess = (...args) => new Promise((done) => {
   const child = spawn(process.execPath, ["--input-type=module", "-e", DRIVER, "--", ...args]);
   let output = "";
@@ -130,7 +133,7 @@ describe("what comes next in a round", () => {
   });
 
   it("stalls once the secretary ends three turns in a row with nothing new in the thread, each turn counted once, until the round is continued", () => {
-    const folder = round(POSITIONS);
+    const folder = round(POSITIONS, { secretary: { woken: false, ended: 0, entries: 4 } });
     for (const count of [1, 2, 3]) {
       assert.deepEqual(next(folder), { action: "wake" });
       wakeSecretary(folder);
@@ -141,10 +144,10 @@ describe("what comes next in a round", () => {
     assert.equal(continueRound(folder), true);
     assert.deepEqual(next(folder), { action: "wake" });
   });
-  it("counts the secretary's turns again from one once the thread has something new", () => {
+  it("counts no turn of the secretary in which the thread got something new, and starts again from it", () => {
     const folder = round(POSITIONS, { secretary: { woken: true, ended: 2, entries: 3 } });
     endTurn(folder);
-    assert.deepEqual(readRound(folder).secretary, { woken: false, ended: 1, entries: 4 });
+    assert.deepEqual(readRound(folder).secretary, { woken: false, ended: 0, entries: 4 });
   });
   it("does not go on after eight drafts, nor without its folder", () => {
     assert.equal(continueRound(round([...drafts(8), ...REVISED])), false);
@@ -175,6 +178,8 @@ describe("what comes next in a round", () => {
       assert.throws(() => next(folder), /thread\/1\.md: its first line names no entry/, first);
     }
     rmSync(join(folder, "thread/1.md"));
+    for (const [entries, n, reason] of [[[["a", "confirm"]], 2, /answers a draft, and the thread holds none/], [[...POSITIONS, OPEN, ["a", "confirm"]], 3, /confirms a draft with open blocks/]])
+      assert.throws(() => next(round(entries, { n })), reason);
     put(join(folder, "thread/2.md"), "a post\nA message.\n");
     assert.throws(() => next(folder), /cannot read .*thread\/1\.md: missing/);
   });
@@ -205,7 +210,7 @@ describe("the positions", () => {
   it("are hidden from the other members until the first draft, which comes with them", async () => {
     const folder = round();
     await takes(/^message 1 posted\. Run council wait/, "post", folder, "a", { message: "Position of a.\n" });
-    await takes(/^Nothing new\./, "read", folder, "b");
+    await takes(/^The thread holds nothing you may read yet\.\n\nYou have not finished your position\./, "read", folder, "b");
     await refuses(/there is no draft yet/, "confirm", folder, "a");
     await refuses(/your position is not in the thread/, "wait", folder, "b");
     await takes(MARK, "wait", folder, "a");
@@ -227,11 +232,11 @@ describe("the positions", () => {
 });
 
 describe("the review of a draft", () => {
-  const reviewing = (...more) => { const folder = round([...POSITIONS, DRAFT, ...more]); for (const id of ["a", "b"]) seen(folder, id, 1, 2, 5); return folder; };
+  const reviewing = (...more) => { const folder = round([...POSITIONS, DRAFT, ...more]); for (const id of ["a", "b"]) reads(folder, id, 5); return folder; };
 
   it("is asked of nobody who has not read the draft: every command but read and wait is refused, and wait gives it", async () => {
     const folder = round([...POSITIONS, DRAFT]);
-    for (const name of ["post", "confirm", "redraft"]) await refuses(/holds 2 messages you have not read/, name, folder, "a");
+    for (const name of ["post", "confirm", "redraft"]) await refuses(/holds 2 messages after the last one you say you have read\. This command recorded nothing\nread them, .*\n\n=== Message 2, b ===[^]* give --read 5 /, name, folder, "a");
     await takes(/draft 1, in/, "wait", folder, "a");
     assert.equal(kinds(folder).length, 5);
     await takes(/^message 6 posted/, "post", folder, "a");
@@ -241,9 +246,9 @@ describe("the review of a draft", () => {
     const folder = reviewing();
     await takes(/The others read it once every member has finished/, "post", folder, "a", { message: "Objection of a.\n" });
     await takes(MARK, "wait", folder, "a");
-    await takes(/^Nothing new\./, "read", folder, "b");
+    for (const [i, verb] of ["wait", "read"].entries()) assert.doesNotMatch(await command(verb, round([...POSITIONS, DRAFT, ["a", "post", "Objection of a."], ["a", "wait"]], { n: i + 2 }), "b"), /Objection of a/);
     await takes(/^message 8 posted/, "post", folder, "b", { message: "Objection of b.\n" });
-    await takes(/^Nothing new\./, "read", folder, "a");
+    assert.doesNotMatch(await command("read", folder, "a"), /Objection of b/);
     const given = await command("confirm", folder, "b");
     assert.match(given, /^You confirm the draft as it stands\.\n\n=== Message 6, a ===\nObjection of a\./);
     assert.equal(nextStep(folder, ["a", "b"]).action, "wake");
@@ -253,7 +258,7 @@ describe("the review of a draft", () => {
   it("goes on as a conversation: each message reaches the others at once, and none is written over one unread", async () => {
     const folder = reviewing(["a", "wait"], ["b", "wait"]);
     await takes(/^message 8 posted\. When you have nothing to add/, "post", folder, "a", { message: "One.\n" });
-    for (const name of ["post", "confirm", "redraft"]) await refuses(/holds 1 message you have not read/, name, folder, "b");
+    for (const name of ["post", "confirm", "redraft"]) await refuses(/holds 1 message after the last one you say you have read[^]*=== Message 8, a ===\nOne\./, name, folder, "b");
     await takes(/=== Message 8, a ===\nOne\./, "read", folder, "b");
     await takes(/^message 9 posted/, "post", folder, "b", { message: "Two.\n" });
     await takes(/=== Message 9, b ===\nTwo\./, "wait", folder, "a");
@@ -285,9 +290,9 @@ describe("the review of a draft", () => {
   });
 
   it("takes no confirmation of open blocks, and no call for another draft that nobody has asked a change of", async () => {
-    await refuses(/nobody has asked for a change in this draft/, "redraft", reviewing(), "a");
+    await refuses(/you have read no change asked for in this draft/, "redraft", reviewing(), "a");
     const folder = round([...POSITIONS, OPEN], { n: 2 });
-    for (const id of ["a", "b"]) seen(folder, id, 1, 2, 5);
+    for (const id of ["a", "b"]) reads(folder, id, 5);
     await refuses(/this draft has open blocks, and cannot be confirmed/, "confirm", folder, "a");
     for (const id of ["a", "b"]) await command("redraft", folder, id);
     await takes(/^Your step: Settle\..*\n\nAnswers: .*\n\nNo member wrote about this draft\./, "wait", folder, "secretary");
@@ -297,7 +302,8 @@ describe("the review of a draft", () => {
     const folder = reviewing(...times(9, ["a", "post", "Again."]));
     await refuses(/you have written 9 messages on this draft/, "post", folder, "a");
     await command("redraft", folder, "a");
-    await takes(/=== Message 6, a ===/, "redraft", folder, "b");
+    await refuses(/you have read no change asked for/, "redraft", folder, "b");
+    await takes(/=== Message 6, a ===/, "wait", folder, "b");
     await takes(MARK, "redraft", folder, "b");
     await takes(/^Your step: Settle\./, "wait", folder, "secretary");
   });
@@ -313,8 +319,43 @@ describe("the review of a draft", () => {
 
   it("gives long messages by their paths", async () => {
     const folder = reviewing(["a", "wait"], ["b", "wait"], ["a", "post", "x".repeat(20001)]);
-    assert.equal(await command("read", folder, "b"), `Read each file whole:\n=== Message 8, a ===\n${join(folder, "thread/8.md")}\n`);
-    assert.equal(await command("read", folder, "b", { all: true }), [1, 5, 8].map((n) => `${join(folder, "thread", `${n}.md`)}\n`).join(""));
+    assert.equal(await command("wait", folder, "b"), `Read each file whole:\n=== Message 8, a ===\n${join(folder, "thread/8.md")}\n\nOnce you have read this, give --read 8 in each command, until another number comes.\n`);
+  });
+});
+
+describe("what a member has read", () => {
+  // Every case: the thread, the number the member names, the command it runs, and what that gives it, a later message lost
+  // on its way to it the first time.
+  const lost = {
+    "the first draft, by the wait after the position": [[...POSITIONS, DRAFT], 0, "wait", 5],
+    "the next draft, by an answer to the one before": [[...POSITIONS, DRAFT, ["a", "wait"], ["b", "post", "x"], ["b", "wait"], ["a", "redraft"], ["b", "redraft"], DRAFT], 5, "confirm", 11],
+    "an objection to the draft it answered": [[...POSITIONS, DRAFT, ["a", "confirm"], ["b", "wait"], ["b", "post", "x"]], 5, "confirm", 8],
+    "an objection, by the wait after": [[...POSITIONS, DRAFT, ["a", "confirm"], ["b", "wait"], ["b", "post", "x"]], 5, "wait", 8],
+    "an objection, by its own message": [[...POSITIONS, DRAFT, ["a", "wait"], ["b", "wait"], ["b", "post", "x"]], 5, "post", 8],
+  };
+  for (const [what, [entries, read, name, last]] of Object.entries(lost))
+    it(`is what it names, so what was lost is given again and nothing is recorded: ${what}`, async () => {
+      const folder = round(entries);
+      for (const _ of [1, 2]) {
+        reads(folder, "a", read);
+        const out = await command(name, folder, "a");
+        assert.match(out, new RegExp(`=== Message ${last}, [^]* give --read ${last} `));
+        assert.equal(kinds(folder).length, entries.length);
+      }
+    });
+
+  it("is no number of its own message, nor of one it was not given, and is not the secretary's to say", async () => {
+    const folder = round([...POSITIONS, DRAFT, ["b", "post", "x"], ["a", "post", "y"]]);
+    for (const read of ["1", "3", "6", "7", "8", "x", "-1"]) await refuses(/is no message this round gave you/, "wait", folder, "a", { read });
+    await refuses(/--read is a member's/, "wait", folder, "secretary", { read: "5" });
+  });
+
+  it("is all of it again for one that lost its context, with its own messages, the draft's copy, and where it stands", async () => {
+    const folder = round([...POSITIONS, DRAFT, ["a", "post", "An objection."]]), before = await command("read", folder, "a");
+    assert.match(before, /=== Message 1, a ===\nPosition of a\.[^]*draft 1, in .*\/drafts\/1-[^]*=== Message 6, a ===\nAn objection\.[^]* give --read 5 [^]*You have not finished your review of draft 1\./);
+    await command("redraft", folder, "a");
+    await takes(/You have finished your review of draft 1, and your answer, redraft, stands\./, "read", folder, "a");
+    await takes(/=== Message 1, a ===[^]*=== Message 6, a ===/, "read", folder, "secretary");
   });
 });
 
@@ -413,9 +454,9 @@ describe("commands", () => {
   it("written at the same moment in a conversation never go over one another unread", async () => {
     for (let n = 1; n <= 8; n++) {
       const folder = round([...POSITIONS, DRAFT, ["a", "wait"], ["b", "wait"]], { n }), file = join(dirname(rounds), "message.md");
-      for (const id of ["a", "b"]) seen(folder, id, 1, 2, 5);
+      for (const id of ["a", "b"]) reads(folder, id, 5);
       writeFileSync(file, "At once.\n");
-      const results = await Promise.all(["a", "b"].map((id) => inProcess("council post", folder, `${SPEC}-${id}`, file)));
+      const results = await Promise.all(["a", "b"].map((id) => inProcess("council post", folder, `${SPEC}-${id}`, file, "5")));
       assert.deepEqual(results.map(({ status }) => status).sort(), [0, 1], JSON.stringify(results));
       assert.equal(kinds(folder).length, 8);
     }
@@ -426,26 +467,25 @@ describe("waiting", () => {
   const fast = { poll: 5 };
   const waiting = async (entries = [...POSITIONS, DRAFT, ["a", "wait"], ["b", "wait"], ["b", "post", "One."], ["b", "redraft"]]) => {
     const folder = round(entries);
-    for (const id of ["a", "b"]) seen(folder, id, 1, 2, 5, 8);
+    for (const id of ["a", "b"]) reads(folder, id, 8);
     return { folder, printed: await command("redraft", folder, "a") };
   };
   // A member that waits while the other is at work.
-  const held = async () => { const folder = round([...POSITIONS, DRAFT]); for (const id of ["a", "b"]) seen(folder, id, 1, 2, 5); return { folder, printed: await command("confirm", folder, "a") }; };
+  const held = async () => { const folder = round([...POSITIONS, DRAFT]); for (const id of ["a", "b"]) reads(folder, id, 5); return { folder, printed: await command("confirm", folder, "a") }; };
 
   it("holds the result until there is something for the seat, and puts it in place of the line", async () => {
     const { folder, printed } = await held(), result = hold(`before\n${printed}after`, fast);
     await new Promise((done) => setTimeout(done, 40));
     await command("post", folder, "b", { message: "An objection.\n" });
     await command("wait", folder, "b");
-    assert.equal(await result, "before\nYou confirm the draft as it stands.\n\n=== Message 7, b ===\nAn objection.\nafter");
-    await takes(/^Nothing new\./, "read", folder, "a");
+    assert.equal(await result, "before\nYou confirm the draft as it stands.\n\n=== Message 7, b ===\nAn objection.\n\nOnce you have read this, give --read 7 in each command, until another number comes.\nafter");
     assert.deepEqual(readdirSync(join(folder, "waits")).filter((name) => !name.startsWith("b")), []);
   });
 
   it("gives the secretary its step, and how the members are when nothing comes for long", async () => {
     const folder = round(POSITIONS.slice(0, 3)), printed = await command("wait", folder, "secretary");
     const report = await hold(printed, { ...fast, report: 20 });
-    assert.match(report, /^Nothing for you yet\. a waits; b works, and last wrote 0 minutes ago\. See to the members/);
+    assert.match(report, /^Nothing for you yet\. a waits; b has not finished, and last wrote 0 minutes ago\. See to the members/);
     const result = hold(await command("wait", folder, "secretary"), fast);
     await command("wait", folder, "b");
     assert.match(await result, /^Your step: Merge/);
@@ -462,7 +502,7 @@ describe("waiting", () => {
     stopped = true;
     assert.equal(await first, null);
     const second = hold(printed, fast);
-    await takes(/^Nothing new\./, "read", folder, "a");
+    await command("read", folder, "a");
     assert.equal(await second, null);
     assert.equal(await hold(printed, fast), null);
     const old = await command("wait", folder, "a"), path = join(folder, "waits/a.json"), wait = JSON.parse(readFileSync(path, "utf8"));
@@ -470,12 +510,20 @@ describe("waiting", () => {
     assert.equal(await hold(old, fast), null);
   });
 
-  it("leaves unread what comes once nobody waits for the result", async () => {
+  it("is claimed by one hook, whose claim another call neither takes nor ends", async () => {
+    const { folder, printed } = await held(), first = hold(printed, fast);
+    for (const _ of [1, 2]) assert.equal(await hold(printed, fast), null);
+    await command("post", folder, "b", { message: "An objection.\n" });
+    await command("wait", folder, "b");
+    assert.match(await first, /An objection/);
+  });
+
+  it("gives the next command what comes once nobody waits for the result", async () => {
     const { folder, printed } = await held(), result = hold(printed, { ...fast, gone: () => true });
     await command("post", folder, "b");
     await command("wait", folder, "b");
     assert.equal(await result, null);
-    await takes(/=== Message 7, b ===/, "read", folder, "a");
+    await takes(/=== Message 7, b ===/, "wait", folder, "a");
   });
 
   it("ends when the round's folder goes, asks for another wait at its limit, and tells what is malformed", async () => {
@@ -581,6 +629,14 @@ describe("checks that run once", () => {
     }
   });
 
+  it("stop when the list of a draft's or a review's records is gone", async () => {
+    const folder = await drafted(), review = open(2);
+    rmSync(join(folder, "checks", `${basename(copyOf(folder, 1))}.json`));
+    reads(folder, "a", 5);
+    await refuses(/cannot read .*checks\/1-.*\.json: missing/, "confirm", folder, "a");
+    rmSync(join(review, "checks/commit.json"));
+    await refuses(/cannot read .*commit\.json: missing/, "post", review, "a");
+  });
   it("stop on a malformed record, naming it", () => {
     const folder = open(1), path = join(record(folder), "check.json");
     for (const [text, reason] of [["{", /not valid JSON/], ["{}", /missing guardrail/], [JSON.stringify({ guardrail: "tests", text: "x", commit: "abc" }), /commit: must be/]]) {

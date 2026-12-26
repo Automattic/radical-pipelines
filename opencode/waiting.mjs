@@ -15,8 +15,8 @@ import { hold } from "../skills/radical-pipelines/scripts/council.mjs";
  *   onResult: (event: object) => Promise<void>,
  *   interrupt: (sessionID: string) => void,
  *   end: () => void,
- * }} `onResult` is the `execute.after` hook; `interrupt` ends the wait of a
- *   session whose turn was interrupted, leaving what comes for it unread; and
+ * }} `onResult` is the `execute.after` hook; `interrupt` ends the waits of
+ *   a session whose turn was interrupted; and
  *   `end` ends every wait.
  */
 export function councilWaits() {
@@ -31,7 +31,8 @@ export function councilWaits() {
         return;
       }
       const wait = { gone: false };
-      waits.set(event.sessionID, wait);
+      const held = waits.get(event.sessionID) ?? new Set();
+      waits.set(event.sessionID, held.add(wait));
       try {
         for (const [i, part] of content.entries()) {
           const text = part.type === "text" ? await hold(part.text, { gone: () => wait.gone }) : null;
@@ -41,19 +42,17 @@ export function councilWaits() {
           }
         }
       } finally {
-        if (waits.get(event.sessionID) === wait) {
+        held.delete(wait);
+        if (!held.size) {
           waits.delete(event.sessionID);
         }
       }
     },
     interrupt(sessionID) {
-      const wait = waits.get(sessionID);
-      if (wait) {
-        stop(wait);
-      }
+      waits.get(sessionID)?.forEach(stop);
     },
     end() {
-      waits.forEach(stop);
+      waits.forEach((held) => held.forEach(stop));
     },
   };
 }

@@ -9,11 +9,11 @@ node rp.mjs start <pipeline folder> --branch <pipeline branch> --config <file | 
 node rp.mjs next <pipeline folder> [--apply] [--tool <tool>]
 node rp.mjs land <pipeline folder> --role <role>
 node rp.mjs close <pipeline folder> --branch <pipeline branch> [--apply]
-node rp.mjs council post <council folder> --role <seat> --body <file | -> [--open]
-node rp.mjs council read <council folder> --role <seat> [--all]
-node rp.mjs council wait <council folder> --role <seat>
-node rp.mjs council confirm <council folder> --role <seat>
-node rp.mjs council redraft <council folder> --role <seat>
+node rp.mjs council post <council folder> --role <seat> --body <file | -> [--read <n>] [--open]
+node rp.mjs council read <council folder> --role <seat>
+node rp.mjs council wait <council folder> --role <seat> [--read <n>]
+node rp.mjs council confirm <council folder> --role <seat> [--read <n>]
+node rp.mjs council redraft <council folder> --role <seat> [--read <n>]
 node rp.mjs thread open <pipeline folder> --role <role> --about <spec | design-doc | implementation> --body <file | -> [--evidence <file | folder>]...
 node rp.mjs thread reply <pipeline folder> --role <role> --thread <thread file> --body <file | -> [--evidence <file | folder>]...
 node rp.mjs thread close <pipeline folder> --role <role> --thread <thread file> --status <approved | resolved | withdrawn> [--body <file | ->] [--evidence <file | folder>]...
@@ -360,7 +360,7 @@ In a council of several members, the first member runs each guardrail marked `on
 - **When.** In a review, when the round opens: `council post` refuses the first member's position until every record has an outcome. In a spec or design doc council, on each draft that holds files and was posted without `--open`: `council confirm` refuses the first member until every record of that draft says `passed`.
 - **On what.** In a review, the review head; in a spec or design doc council, the round's commit with the draft's `files/`.
 - **Not again.** A record that says `passed` stands, in any round of the council, for the same guardrail with the same text on the same files: the same paths, contents, and modes. With no such record, assigning the check makes a new one, or keeps the round's own that has no outcome yet. The files of two review heads are the same when they differ in the reviewer's own threads alone.
-- **One text a round.** A guardrail that runs once keeps for the whole round the text the first member was given when it opened. When `config.json` comes to give another, every member's assignment carries the round's.
+- **Fixed for the round.** The guardrails that run once are those the round opened with, each with the text the first member was given then, whatever `config.json` comes to say of them. One that `config.json` marks `once` later is, until the next round, one that every member applies.
 
 A council of one member, and the implementer, carry a guardrail marked `once` as any other.
 
@@ -420,24 +420,37 @@ With `--apply`, it removes the worktrees with `git worktree remove`, stopping on
 ## `council`
 
 ```text
-node rp.mjs council post <council folder> --role <seat> --body <file | -> [--open]
-node rp.mjs council read <council folder> --role <seat> [--all]
-node rp.mjs council wait <council folder> --role <seat>
-node rp.mjs council confirm <council folder> --role <seat>
-node rp.mjs council redraft <council folder> --role <seat>
+node rp.mjs council post <council folder> --role <seat> --body <file | -> [--read <n>] [--open]
+node rp.mjs council read <council folder> --role <seat>
+node rp.mjs council wait <council folder> --role <seat> [--read <n>]
+node rp.mjs council confirm <council folder> --role <seat> [--read <n>]
+node rp.mjs council redraft <council folder> --role <seat> [--read <n>]
 ```
 
 `council` is the conversation of the open round whose folder is `<council folder>`. The seat's assignment states each command with its folder and role.
 
 - `post` adds a message to the thread: the bytes of the file `--body` names, or of standard input for `-`. The secretary's also freezes the draft: it copies `draft/` and `map.md`, following links, into `drafts/`, which the members read and `land` publishes, and records a digest of the copy: every path, content, and mode.
 - `--open` is the secretary's, for a draft that still holds an open block. A draft posted without it is refused when it cannot be published (§ Publication): `post` builds the publication as `land` would, moving no branch.
-- `read` prints the entries the seat may read and has not been given; with `--all`, the path of every one it may read. A member may not read what another wrote about the last draft until every member has finished its review of it, nor another's position before the first draft.
+- `--read` is a member's: the number of the last entry it has read, which everything it is given ends with, and 0 without it. Nothing else says what a member has read. When the thread holds a later entry it may read, `post`, `wait`, `confirm`, and `redraft` record nothing and print every entry after that number. A command whose result was lost is therefore safe to run again.
+- `read` prints every entry the seat wrote or may read, and tells a member whether it has finished, and its answer. A member may not read what another wrote about the last draft until every member has finished its review of it, nor another's position before the first draft.
 - `wait` says that the seat has nothing to do. It finishes a member's position or its review of a draft.
 - `confirm` and `redraft` are a member's answers to the draft, and then wait as `wait` does. The draft is published as it is once every member's answer confirms it. An answer stands until its member, or any other, writes a message that its member had not read when it gave it.
 
-`wait`, `confirm`, and `redraft` print what there is for the seat: what it has not read; for a member, that the others wait for its answer, or that the round is over; for the secretary, the draft that is due, with the messages it is written from, how the members are when nothing has come for 15 minutes, or that the round is over. While there is nothing, they print a line that ends in a mark. The plugin's hook, which runs after each shell command, finds the mark and holds the command's result until there is something. A seat that sees that line has no hook, and the line says to report it.
+`wait`, `confirm`, and `redraft` print what there is for the seat: what it has not read; for a member, that the others wait for its answer, or that the round is over; for the secretary, the draft that is due, with the messages it is written from, how the members are when nothing has come for 5 minutes, or that the round is over. While there is nothing, they print a line that ends in a mark. The plugin's hook, which runs after each shell command, finds the mark and holds the command's result until there is something. A seat that sees that line waits again, and reports that it has no hook when the line comes back at once.
 
-A command is refused, writing nothing and saying what to do instead: to a name with no seat in the round; when `--open` is a member's, or `confirm` or `redraft` the secretary's; a member's `post`, `confirm`, or `redraft` while the thread holds a message it has not read, or while the secretary writes; a member's tenth message on one draft; an empty message; `confirm` or `redraft` before the first draft; `confirm` on a draft with open blocks, on one whose copy is no longer as posted, saying the way on (§ Rounds) for the member to report, or, in a spec or design doc council, by the first member while a check of the draft has not passed (§ Checks that run once); `redraft` on a draft without open blocks nobody wrote about; and the secretary's `post` while no draft is due.
+A refused command writes nothing and says what to do instead. These are refused:
+
+- any command, to a name with no seat in the round;
+- `--open` from a member; `confirm`, `redraft`, or `--read` from the secretary;
+- `--read` with a number that is no entry the member was given, its own included;
+- a member's `post`, `confirm`, or `redraft` while the thread holds a later entry it may read, or while the secretary writes;
+- a member's tenth message on one draft, and an empty message;
+- `wait` before the member's position, and `confirm` or `redraft` before the first draft;
+- `confirm` on a draft with open blocks;
+- `confirm` on a draft whose copy is no longer as posted: it says the way on (§ Rounds), for the member to report;
+- `confirm` by the first member of a spec or design doc council while a check of the draft has not passed (§ Checks that run once);
+- `redraft` on a draft without open blocks when the member has written, and may read, no message about it;
+- the secretary's `post` while no draft is due.
 
 ### Publication
 

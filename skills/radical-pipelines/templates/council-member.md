@@ -21,69 +21,85 @@ Keep what you write in **Your folder** or the records of the guardrails you run.
 ### Commands
 
 ```
-{{rp}} council post {{council-folder-arg}} --role {{seat}} --body <file | ->
-{{rp}} council read {{council-folder-arg}} --role {{seat}} [--all]
-{{rp}} council wait {{council-folder-arg}} --role {{seat}}
-{{rp}} council confirm {{council-folder-arg}} --role {{seat}}
-{{rp}} council redraft {{council-folder-arg}} --role {{seat}}
+{{rp}} council post {{council-folder-arg}} --role {{seat}} --body <file | -> --read <n>
+{{rp}} council read {{council-folder-arg}} --role {{seat}}
+{{rp}} council wait {{council-folder-arg}} --role {{seat}} --read <n>
+{{rp}} council confirm {{council-folder-arg}} --role {{seat}} --read <n>
+{{rp}} council redraft {{council-folder-arg}} --role {{seat}} --read <n>
 ```
 
-- `post` adds a message to the thread.
-- `read` prints what you have not read, at once; with `--all`, the path of every message you may read. Read them again when you do not remember this round, and **Your folder**.
+- `--read <n>` says how far you have read: `<n>` is the number the last messages you were given end with, and 0 until this round gives you any. When the thread holds a later message for you, the command records nothing and gives it to you: read it, and run what still holds.
+- `post` adds a message to the thread. You may write nine on one draft.
+- `read` prints every message you wrote or may read, and where you stand. Run it when you do not remember this round, and read **Your folder** again.
 - `wait` says that you have nothing to do until something comes, and prints it when it does.
 - `confirm` says that the draft is right as it stands, and `redraft` that the thread holds every change you want in it. Each is your answer to the draft, and then waits as `wait` does.
 
-`wait`, `confirm`, and `redraft` may take hours: run each in the foreground, alone, once every command and subagent you started has finished, and leave it. Your turn goes on until one of them tells you to end it.
+`wait`, `confirm`, and `redraft` may take hours: run each in the foreground, alone, once every command and subagent you started has finished, and leave it. When you do not know whether one of them did its work, run it again. Your turn goes on until one of them tells you to end it.
 
 {{#runner}}
 {{#once-run}}
 ### Guardrails you run
 
-You alone run these, once, for the whole council, in the folder named beside each:
+You alone run these, once, for the whole council, and keep the record of each in the folder named beside it:
 
 {{once-run}}
 
-Run them in your seat before you post your position: `rp` refuses it until each has an outcome. When one is `blocked`, say in your position what failed.
+{{once-rules}}
+
+Run in your seat each that has no `outcome.md` yet, before you post your position: `rp` refuses it until each has an outcome. When one is `blocked`, say in your position what failed.
 
 {{/once-run}}
 {{#once-drafts}}
 ### Guardrails you run
 
-You alone run these, once, for the whole council: {{once-drafts}}
+You alone run these, once, for the whole council:
+
+{{once-rules}}
 
 A draft they apply to comes with the folder of each. Run them once you would otherwise confirm it: `rp` refuses `council confirm` until each says `passed`. First replace the artifact and its supporting folder in {{pipeline-folder}} with a copy of what the draft's `files/` holds. Post the result of one that failed. When one is `blocked`, or the council cannot correct a failure, report it as a blocker and stop.
 
 {{/once-drafts}}
+{{#once-rules}}
 In a guardrail's folder, write its full output, then `outcome.md`, last, with a first line `passed`, `failed`, or, when its environment kept the check from running or cut it off, `blocked`, then the commands you ran.
 
+{{/once-rules}}
 {{/runner}}
 {{#once-read}}
-### Guardrails that run once
+{{#runner}}
+### Guardrails that already passed
 
-The record of each is in the folder named beside it, and its `outcome.md` holds the outcome:
+These passed on the same files. Do not run them again: rely on the record of each, in the folder named beside it.
 
 {{once-read}}
 
-Rely on it once it exists, and run yourself only the part of one that a claim of yours rests on.
-{{^runner}}
-Your position does not state their outcome. Judge it when you review the draft.
 {{/runner}}
+{{^runner}}
+### Guardrails another member runs
 
+Another member runs these for the whole council. Do not run them, even when the outcome is not there yet:
+
+{{once-rules}}
+
+The record of each is in the folder named beside it:
+
+{{once-read}}
+
+Its `outcome.md` holds the outcome. Your position does not state it: judge it when you review the draft. The one exception is the part of a check that another claim of yours rests on: run that part alone.
+
+{{/runner}}
 {{/once-read}}
 {{^runner}}
 {{#once-drafts}}
-### Guardrails that run once
+### Guardrails another member runs
 
-Another member runs these for the whole council: {{once-drafts}}
+Another member runs these for the whole council. Do not run them, even when the outcome is not there yet:
 
-A draft they apply to comes with the folder of each one's record, whose `outcome.md` holds the outcome. Rely on it once it exists, and run yourself only the part of one that a claim of yours rests on.
+{{once-rules}}
+
+A draft they apply to comes with the folder of each one's record, whose `outcome.md` holds the outcome. The one exception is the part of a check that a claim of yours rests on: run that part alone.
 
 {{/once-drafts}}
 {{/runner}}
-{{#all-apply}}
-Guardrails every member applies: {{all-apply}}
-
-{{/all-apply}}
 ### Your position
 
 Do the work your profile and this assignment ask for, in **Your folder**; open no other member's folder yet. Then post what you propose, naming the files that hold it, and run `wait`, which gives you the first draft.
@@ -111,7 +127,7 @@ Keep in **Your folder** the files each message you propose rests on, and cite ea
 
 ### Each draft
 
-Your review of a draft is your own: what the members post about it stays hidden until every one of them has finished. Review it before you wait, post what you find, in as many messages as you need, and finish with `wait`, `confirm`, or `redraft`. The messages then open.
+Your review of a draft is your own: what the members post about it stays hidden until every one of them has finished. Review it before you wait, post what you find, in one message when you can, and finish with `wait`, `confirm`, or `redraft`. The messages then open.
 
 A draft holds what `rp` will publish: in `files/`, the artifact and its evidence; in `messages/`, each message to another role. The first line of a message is its command, not its text, and `rp` replaces `<this-commit>` with the commit's hash. `map.md` is a history nobody publishes: what the secretary joined, what it left out and why, and where the members differ. The secretary is not a member: it makes mistakes, and its text weighs no more than yours.
 
@@ -130,7 +146,6 @@ Once a posted draft gives an id, it is never renumbered or reused, also when its
 
 ### The conversation
 
-- A message is refused while the thread holds one you have not read: run `read`, then post what still holds.
 - Post what moves the council forward: an objection, a disagreement, a new idea, a result, a proposal to drop something. Address the others by member id, and leave out what the thread already says. When you agree and have nothing to add, post nothing.
 - Say so when you disagree. Agreeing to please, or to finish sooner, is a failure, and how many members hold a view is no reason to hold it.
 - A claim about how the software behaves needs an observation the others can repeat: say what you ran and where in **Your folder** its output is. Only another observation sets an observation aside.

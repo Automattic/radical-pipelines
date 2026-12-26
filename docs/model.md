@@ -185,7 +185,7 @@ Each turn of a council of several members is a **round**, one conversation in th
 
 The first reading of each draft is sealed, and the conversation is not. A position written without the others' is an independent reading, and so is a review written without knowing who agrees. Once those are in, waiting for everybody before anyone may answer only delays: a member who answers a point needs that point, not all of them.
 
-An answer covers only what its member had read. A message written after it cancels it, so a draft is published only when every member confirms it with the whole conversation in view. For the same reason `rp` refuses a message or an answer while there is something the member has not read.
+An answer covers only what its member had read. A message written after it cancels it, so a draft is published only when every member confirms it with the whole conversation in view. For the same reason `rp` refuses a message or an answer while there is something the member has not read. Each command names the last message its member read, so one that was lost on its way is given again.
 
 A round ends. A member writes up to nine messages on one draft; the secretary then closes what is still open by the settlement rules below. When the members do not confirm an eighth draft, or the secretary's turn ends three times with nothing new in the thread, the council is stalled and the run stops for the owner.
 
@@ -254,7 +254,7 @@ Each project records its conventions in `.rp.md`: issues, pipeline slug, pipelin
 
 `.rp.md` is prose a person reads and edits. At every run start the orchestrator copies the conventions `rp` reads — the worktree folder root and what an assignment carries: the commit format, guardrails, resources, and variables — verbatim into the pipeline's `config.json`, `.rp.local.md`'s overrides applied, never rewording them, and records from the commit format the template of the commits `rp land` makes, so `rp` can validate them, place worktrees, shape its commits, and fill every assignment. Editing `.rp.md` changes no run under way, and a merged pipeline keeps the conventions it ran under. Guardrail, resource, commit-format, and brief texts may name pipeline facts in braces, such as `{role}`, or variables the project declares over them, which `rp next --apply` expands for each role. Every other convention, which the orchestrator acts on with judgment, stays prose. Model names travel as the project writes them: the orchestrator resolves a role's model with its tool when it spawns it, and a role resolves its subagent model with its own.
 
-The active tool's mechanics live in the skill's `tools/<tool>.md`: how to spawn a role on a model and profile, seat it in a worktree, resume it with a message, learn that it finished or failed, stop it, and run health ticks. A secretary's assignment carries the same mechanics for its members. The skill prefers the tool's native primitives for every one of these and ships plugin code only where a tool lacks one: in both tools, the hook that holds a council seat's wait.
+The active tool's mechanics live in the skill's `tools/<tool>.md`: how to spawn a role on a model and profile, seat it in a worktree, resume it with a message, learn that it finished or failed, stop it, and run health ticks. A secretary's assignment carries those that start and wake its members. The skill prefers the tool's native primitives for every one of these and ships plugin code only where a tool lacks one: in both tools, the hook that holds a council seat's wait.
 
 ## What v4 removed
 

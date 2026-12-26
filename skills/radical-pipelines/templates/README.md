@@ -47,7 +47,7 @@ A reviewer's templates also use `review-base`, and its later-turn template:
 `council-member.md` and `secretary.md` both use:
 
 - `seat`: the seat's role name.
-- `council-thread`: the folder of the council's thread; and `council-folder-arg`, the council folder as one shell word.
+- `council-folder-arg`: the council folder as one shell word.
 - `earlier-rounds`: a list of the council folders of the council's earlier rounds.
 - `artifact`: in a Respond turn, the council's artifact as it stands, in the role's worktree; otherwise empty.
 - `respond`, `review`, `review-first`, `review-later`: flags, true for the turn of the council's role: a Respond turn, any turn of the reviewer, its first, and a later one.
@@ -58,16 +58,16 @@ A reviewer's templates also use `review-base`, and its later-turn template:
 - `member-folder`: the member's own folder in the council folder.
 - `published-supporting-folder`: the supporting folder of the council's artifact, from the pipeline folder, without a final slash; empty in a review.
 - `runner`: a flag, true for the member that runs the council's guardrails marked `once`.
-- `all-apply`: a list of the names of the profile's guardrails not marked `once`.
+- `once-rules`: a list of the council's guardrails marked `once`, in the form of `guardrails`, which then holds the others alone.
 - `once-run`: in a review, a list of the guardrails marked `once` that the member runs, each `<guardrail> — <its folder>`.
 - `once-read`: a list, in the same form, of the review's other guardrails marked `once`.
 - `once-drafts`: a list of the names of a spec or design doc council's guardrails marked `once`, which come with each draft they apply to.
 
 `secretary.md` also uses `thread`, `diff`, and `threads`, as above, and:
 
-- `members`: a list of the council's members in order, each a section headed by its id, with its instance name, profile, model, or `yours`, subagent model, when it has one, worktree, assignment, and folder.
-- `mechanics`: how the secretary starts, wakes, and stops a member: the sections Spawn, Resume, Find a role after a compaction, Turn end, and Stop of `../tools/<tool>.md`.
-- `council-folder`: the council folder, as written.
+- `members`: a list of the council's members in order, each a section headed by its id, with its instance name, profile, model, or `the orchestrator's`, subagent model, when it has one, worktree, assignment, and folder.
+- `mechanics`: how the secretary starts and wakes a member: the sections Spawn, Resume, Find a role after a compaction, and Turn end of `../tools/<tool>.md`.
+- `council-folder`: the council folder, as written; and `council-thread`, the folder of its thread.
 - `draft`: the secretary's working draft; and `map`, the merge map.
 - `documents`: a list of the paths, from the pipeline folder, that the draft's `files/` may hold: the council's artifact and its supporting folder.
 

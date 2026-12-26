@@ -47,7 +47,7 @@ At these paths in {{pipeline-folder}}:
 ```
 {{rp}} council wait {{council-folder-arg}} --role {{seat}}
 {{rp}} council post {{council-folder-arg}} --role {{seat}} --body <file | -> [--open]
-{{rp}} council read {{council-folder-arg}} --role {{seat}} --all
+{{rp}} council read {{council-folder-arg}} --role {{seat}}
 ```
 
 ## Members
@@ -56,7 +56,7 @@ At these paths in {{pipeline-folder}}:
 
 ## Members' sessions
 
-How you start, wake, and stop a member. The text calls a member a role, and its messages the ones your profile gives.
+How you start and wake a member. The text calls a member a role, and its messages the ones your profile gives.
 
 {{mechanics}}
 

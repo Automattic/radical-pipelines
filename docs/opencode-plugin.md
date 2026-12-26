@@ -18,7 +18,7 @@ The orchestrator drives roles with opencode's own primitives, as [`tools/opencod
 ### Gaps accepted
 
 - **Permission requests.** A child's permission request reaches the owner in opencode's interface, never the parent agent. The binary notifies the parent only when a run ends. The orchestrator sees pending requests on its health ticks through `GET /api/session/<id>/permission` and treats such a role as blocked. It does not answer them.
-- **Tool scoping.** The plugin registers no tools. A role's `subagent` follow-ups reach only its own children. Its shell could still call `opencode api`, which no profile directs it to do.
+- **Tool scoping.** The plugin registers no tools. A role's `subagent` follow-ups reach only its own children. Its shell could still call `opencode api`, which only a secretary's assignment directs it to do, to start and find its council's members.
 - **Messages from roles.** opencode has no tool for a child to message its parent or a sibling mid-run. Roles report only through their final reply. The members of a council talk through files, and wait for each other inside their turns (§ The wait of a council's seats).
 
 ## Skill registration and re-supply
@@ -33,7 +33,7 @@ A checkpoint seals history away from every request, so the plugin reads a sessio
 
 A seat of a council that has nothing to do runs `rp council wait`, which prints a line ending in a mark. The plugin's `execute.after` hook runs after each tool call. When a shell command's result holds the mark, the hook holds that result until the council's folder has something for the seat, and then puts it in place of the line. The model sees one long command.
 
-opencode does not tell a hook that its turn was interrupted, so the plugin follows the server's `session.execution.interrupted` events and ends that session's wait, leaving unread what comes next. It ends every wait when the location is disposed. A mark is held once, within a minute, so a result shown again waits for nothing.
+opencode does not tell a hook that its turn was interrupted, so the plugin follows the server's `session.execution.interrupted` events and ends that session's waits; the seat's next command gives it what came meanwhile. It ends every wait when the location is disposed. A mark is held once, within a minute, so a result shown again waits for nothing.
 
 The rules are in [`council.mjs`](../skills/radical-pipelines/scripts/council.mjs) § WAITING, which the Claude Code plugin shares: its `PostToolUse` hook, in [`hooks/`](../hooks/), does the same.
 
