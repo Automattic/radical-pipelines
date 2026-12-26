@@ -58,7 +58,7 @@ A reviewer's templates also use `review-base`, and its later-turn template:
 - `member-folder`: the member's own folder in the council folder.
 - `published-supporting-folder`: the supporting folder of the council's artifact, from the pipeline folder, without a final slash; empty in a review.
 - `runner`: a flag, true for the member that runs the council's guardrails marked `once`.
-- `once-rules`: a list of the council's guardrails marked `once`, in the form of `guardrails`, which then holds the others alone.
+- `once-rules`: a list of the council's guardrails marked `once`, each with the text the round opened with, in the form of `guardrails`, which then holds the others alone; in a review, the runner's leaves out those that already passed.
 - `once-run`: in a review, a list of the guardrails marked `once` that the member runs, each `<guardrail> — <its folder>`.
 - `once-read`: a list, in the same form, of the review's other guardrails marked `once`.
 - `once-drafts`: a list of the names of a spec or design doc council's guardrails marked `once`, which come with each draft they apply to.

@@ -10,10 +10,10 @@ Health tick for pipeline <pipeline slug> on branch <pipeline branch>, worktree <
 
 ## Each tick
 
-Inspect the run's worktrees and councils' folders, and the state of its roles, through `tools/<tool>.md`. Its council's secretary wakes a member whose turn ended: of a member, look only for items 1 and 2.
+Inspect the run's worktrees and councils' folders, and the state of its roles, through `tools/<tool>.md`. A council's secretary wakes its members when their turns end: of a member, look only for items 1 and 2.
 
 1. **Pending permission requests** — find them per `tools/<tool>.md` and tell the owner, who answers them.
-2. **Stalled roles** — a role that has not ended its turn, has no pending permission request, and has produced no commit, file write, or tool output for the threshold. One whose long check still shows activity is at work; so is a member of a council while the council folder holds `waits/<member id>.json`, and a secretary while a member of its round is at work or the council folder changes. Stop a stalled member: its secretary wakes it again.
+2. **Stalled roles** — a role that has not ended its turn, has no pending permission request, and has produced no commit, file write, or tool output for the threshold. One whose long check still shows activity is at work; so is a member of a council while `waits/<member id>.json` in the council folder has changed within the last minute, and a secretary while a member of its round is at work or the council folder changes.
 3. **Dead roles** — a role that has not ended its turn and whose session is gone or whose turn failed.
 4. **Login or API-key errors** — a role or the orchestrator hit a provider authentication failure.
 5. **Network failures** — a tool call failed with a transient network error.
@@ -29,6 +29,8 @@ Each issue occurrence gets two recovery attempts before escalation; a success re
 | Dead role             | Wake it again                                                         | Spawn a new instance                     |
 | Login or API-key error| Swap to an authenticated model the project's **Models** convention names | Spawn a new instance on the new model    |
 | Network failure       | Retry the call                                                        | Wait one interval and retry              |
+
+The table is for the roles you wake. Of a council's members, you only stop a stalled one: its secretary wakes it again.
 
 Wake or spawn a role per `../run/loop.md` § Waking a role; its assignment is already written. Stop a role before spawning its new instance. A replaced role's work waits for the new instance.
 

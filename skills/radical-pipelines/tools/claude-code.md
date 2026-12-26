@@ -4,7 +4,7 @@ The plugin ships each profile as an agent type. After compaction, Claude Code re
 
 ## Spawn
 
-Call `Agent` with `subagent_type` set to the plugin's `<profile>` agent, `name` the role's instance name, `model`, the message that starts the turn, and `run_in_background: true`. The returned agent ID is the role's address.
+Call `Agent` with `subagent_type` set to the plugin's `<profile>` agent, `description` the role's instance name, `model`, the message that starts the turn, and `run_in_background: true`. The returned agent ID is the role's address.
 
 ## Seating
 
@@ -16,7 +16,7 @@ Call `SendMessage` with the role's agent ID and the message. A finished role res
 
 ## Find a role after a compaction
 
-Each of your subagents has its transcript at `~/.claude/projects/<project>/<session>/subagents/agent-<agent ID>.jsonl`. Search those files for the path of the role's assignment: the newest that holds it names the role's agent ID. For a secretary, require the same transcript to hold `You write for the council` followed by that council's profile.
+Each of your subagents has its transcript at `~/.claude/projects/<project>/<session>/subagents/agent-<agent ID>.jsonl`. Take those whose first message, the one that started the role, holds the path of the role's assignment: the newest names the role's agent ID. For a secretary, require the same transcript to hold `You write for the council` followed by that council's profile.
 
 ## Turn end
 

@@ -1138,12 +1138,13 @@ function unlandedOf(root, tip, branchTip) {
 
 // The guardrails or resources of the pipeline configuration `config` a profile's assignment carries, each as
 // `### <name>` over `- <field>: <text>`, with the text's later lines indented under its first and its placeholders
-// expanded by `expand`; one whose text `kept` holds, by name, with that text as it stands.
-function carriedOf(config, key, profile, expand, kept = {}) {
+// expanded by `expand`.
+function carriedOf(config, key, profile, expand) {
   const field = CARRIED.find(([name]) => name === key)[1];
   return Object.entries(config[key]).filter(([, entry]) => entry.profiles.includes(profile))
-    .map(([name, entry]) => `### ${name}\n\n- ${field}: ${(Object.hasOwn(kept, name) ? expand(kept[name], {}) : expand(entry.text)).split("\n").map((line, i) => i && line ? `  ${line}` : line).join("\n")}`);
+    .map(([name, entry]) => entryOf(name, field, expand(entry.text)));
 }
+const entryOf = (name, field, text) => `### ${name}\n\n- ${field}: ${text.split("\n").map((line, i) => i && line ? `  ${line}` : line).join("\n")}`;
 
 // A text with each placeholder that names a pipeline fact or a declared variable replaced by its value in `values`, in
 // one pass; each placeholder it keeps is added to `kept`.
@@ -1318,11 +1319,11 @@ function assignmentOf(ctx, wake, tip, reviewHead, round = null) {
   const { role, member, turn, worktree, gitDir } = wake, secretary = wake.profile === SECRETARY;
   const at = (path) => join(worktree, folder, path);
 
-  // The carried texts, expanded for the role, but for a guardrail's that the round keeps, expanded already for its record.
+  // The carried texts, expanded for the role; the round holds its own guardrails' expanded.
   const { facts, keeps, expand } = factsOf(ctx, wake, tip);
   // In a round, each guardrail it holds runs once, whatever the configuration says of it since, and a member applies the others.
-  const shared = round && !secretary ? Object.fromEntries(round.guardrails.map(({ name }) => [name, { ...config.guardrails[name], profiles: [role.profile] }])) : {};
-  const applied = Object.fromEntries(Object.entries(config.guardrails).filter(([name]) => !Object.hasOwn(shared, name)));
+  const shared = round && !secretary ? round.guardrails : [];
+  const applied = Object.fromEntries(Object.entries(config.guardrails).filter(([name]) => !shared.some((each) => each.name === name)));
   const carried = {
     guardrails: carriedOf({ guardrails: applied }, "guardrails", role.profile, expand("guardrails")),
     resources: carriedOf(config, "resources", role.profile, expand("resources")),
@@ -1336,8 +1337,10 @@ function assignmentOf(ctx, wake, tip, reviewHead, round = null) {
   const laterInputs = [...state.docs.values()].filter((doc) => doc.kind === "later" && (!artifact || doc.targets.includes(artifact.phase.name))).map((doc) => at(doc.path));
   // A member of a council of several writes in its own folder of the council folder.
   const own = round && !secretary ? pathsOf(round.folder).member(member.id) : null;
+  // The rules of the shared ones, but for those a review's runner need not run again.
+  const passed = own && member.id === runnerOf(round.members) ? checksOf(round.folder).filter(({ stands }) => stands).map(({ guardrail }) => guardrail) : [];
   const values = {
-    ...facts, ...carried, council: Boolean(own), "once-rules": carriedOf({ guardrails: shared }, "guardrails", role.profile, expand("guardrails"), round?.kept),
+    ...facts, ...carried, council: Boolean(own), "once-rules": shared.filter(({ name }) => !passed.includes(name)).map(({ name, text }) => entryOf(name, "rule", expand("guardrails")(text, {}))),
     facts: carries.some((key) => keeps[key]?.size) ? FACTS.map((name) => `- \`{${name}}\`: ${facts[name]}`.trimEnd()) : [],
     "turn-commit": tip,
     rp: RP,
@@ -1915,8 +1918,7 @@ async function applyPlan(ctx, plan, tool) {
       const own = `${folder}/threads`, sameFiles = (a, b) => Boolean(commitOf(root, a)) && !gitBytes(root, ["diff", "--name-only", a, b, "--", ".", `:(top,exclude,literal)${own}`]).length;
       await act(`open the round ${round.folder}`, () => openRound(round.folder, { role: role.name, pipeline: join(root, folder), commit, members, frontier: round.frontier, guardrails }, sameFiles));
     }
-    const { guardrails: held } = readRound(round.folder), now = new Map(guardrails.map(({ name, text }) => [name, text]));
-    seated = { folder: round.folder, members, guardrails: held, seats: plan.seats, mechanics, pipeline: basename(folder), kept: Object.fromEntries(held.filter(({ name, text }) => now.get(name) !== text).map(({ name, text }) => [name, text])) };
+    seated = { folder: round.folder, members, guardrails: readRound(round.folder).guardrails, seats: plan.seats, mechanics, pipeline: basename(folder) };
     await act(`wake the secretary of ${round.folder}`, () => wakeSecretary(round.folder));
   }
   const current = readRecord(root, pipelineBranch), turns = { ...current.turns };

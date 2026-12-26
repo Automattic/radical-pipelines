@@ -156,6 +156,19 @@ describe("a guardrail that runs once, in a review", () => {
     assert.match(council(lines, "reviewer-b", "post", "Position.\n").stderr, /suite has no outcome/);
   });
 
+  it("is given to the first member to run only while its record does not say passed, each with its rule", () => {
+    reviewing({ guardrails: Object.fromEntries(["suite", "docs"].map((name) => [name, { text: `Run ${name}.`, profiles: ["reviewer"], once: true }])) });
+    apply();
+    const record = (n) => join(councilFolder("reviewer"), "checks", String(n));
+    outcome(record(1), "passed");
+    const some = assignmentOf(apply(), "reviewer-a");
+    has(some, "Run docs.", `docs — ${record(2)}`, `suite — ${record(1)}`, "write its full output");
+    lacks(some, "Run suite.");
+    outcome(record(2), "passed");
+    const none = assignmentOf(apply(), "reviewer-a");
+    lacks(none, "Run docs.", "Run suite.", "### Guardrails you run", "write its full output");
+  });
+
   for (const [says, again] of [["passed", false], ["failed", true], ["blocked", true]])
     it(`that ${says} is ${again ? "" : "not "}run again in a new round on the same files, and is once they change`, () => {
       reviewing(once(["reviewer"]));
@@ -295,9 +308,21 @@ describe("a guardrail that runs once, in a producer council", () => {
       }
     });
 
-  it("names each member's own seat where its text does, while the project's text is the round's", () => {
+  it("is given to every member with the text the first runs", () => {
     pipeline(0, { councils: COUNCILS, ...once(["spec-producer"]) });
-    has(assignmentOf(apply(), OTHER), `Run \`suite ${worktreeAt("demo-spec-b")}\`.`);
+    const lines = apply();
+    for (const seat of [RUNNER, OTHER]) has(assignmentOf(lines, seat), `Run \`suite ${worktreeAt("demo-spec-a")}\`.`);
+  });
+
+  it("that passed is not given to the first member to run on another draft of the same files", () => {
+    const lines = drafted(), record = join(folder(), "checks/1");
+    has(council(lines, RUNNER, "read").stdout, `Guardrails you run on this draft for the whole council, before you confirm it:\nsuite — ${record}\n`);
+    outcome(record, "passed");
+    review(lines, () => "Another commit message.\n");
+    assert.equal(postDraft(lines, SECRETARY, { ...specDraft(), "commit.md": "Another\n" }).status, 0);
+    const given = council(lines, RUNNER, "wait").stdout;
+    has(given, `Guardrails that already passed on the same files, which you do not run again, and the record of each:\nsuite — ${record}\n`);
+    lacks(given, "Guardrails you run");
   });
 
   it("has nothing to run on a draft that holds no file, which can be confirmed", () => {

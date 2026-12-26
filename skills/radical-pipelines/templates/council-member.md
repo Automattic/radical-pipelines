@@ -28,13 +28,13 @@ Keep what you write in **Your folder** or the records of the guardrails you run.
 {{rp}} council redraft {{council-folder-arg}} --role {{seat}} --read <n>
 ```
 
-- `--read <n>` says how far you have read: `<n>` is the number the last messages you were given end with, and 0 until this round gives you any. When the thread holds a later message for you, the command records nothing and gives it to you: read it, and run what still holds.
+- `--read <n>` says how far you have read: `<n>` is the number the last messages you were given end with, and 0 until this round gives you any. The number of a message of yours is not one. When the thread holds a later message for you, the command records nothing and gives it to you: read it, and run what still holds.
 - `post` adds a message to the thread. You may write nine on one draft.
 - `read` prints every message you wrote or may read, and where you stand. Run it when you do not remember this round, and read **Your folder** again.
 - `wait` says that you have nothing to do until something comes, and prints it when it does.
 - `confirm` says that the draft is right as it stands, and `redraft` that the thread holds every change you want in it. Each is your answer to the draft, and then waits as `wait` does.
 
-`wait`, `confirm`, and `redraft` may take hours: run each in the foreground, alone, once every command and subagent you started has finished, and leave it. When you do not know whether one of them did its work, run it again. Your turn goes on until one of them tells you to end it.
+`wait`, `confirm`, and `redraft` may take hours: run each in the foreground, alone, once every command and subagent you started has finished, and leave it. When you do not know whether one of them did its work, run it again; of a `post`, look for your message with `read` first. Your turn goes on until one of them tells you to end it.
 
 {{#runner}}
 {{#once-run}}
@@ -56,7 +56,7 @@ You alone run these, once, for the whole council:
 
 {{once-rules}}
 
-A draft they apply to comes with the folder of each. Run them once you would otherwise confirm it: `rp` refuses `council confirm` until each says `passed`. First replace the artifact and its supporting folder in {{pipeline-folder}} with a copy of what the draft's `files/` holds. Post the result of one that failed. When one is `blocked`, or the council cannot correct a failure, report it as a blocker and stop.
+A draft they apply to comes with the folder of each you run on it, and with the record of each that already passed on the same files. Run only the first, once you would otherwise confirm the draft: `rp` refuses `council confirm` until each says `passed`. First replace the artifact and its supporting folder in {{pipeline-folder}} with a copy of what the draft's `files/` holds. Post the result of one that failed. When one is `blocked`, or the council cannot correct a failure, report it as a blocker and stop.
 
 {{/once-drafts}}
 {{#once-rules}}
@@ -84,7 +84,7 @@ The record of each is in the folder named beside it:
 
 {{once-read}}
 
-Its `outcome.md` holds the outcome. Your position does not state it: judge it when you review the draft. The one exception is the part of a check that another claim of yours rests on: run that part alone.
+Its `outcome.md` holds the outcome. Your position does not state it: judge it when you review the draft. The one exception is the part of a check that another claim of yours rests on: run that part alone, in your seat.
 
 {{/runner}}
 {{/once-read}}
@@ -96,7 +96,7 @@ Another member runs these for the whole council. Do not run them, even when the 
 
 {{once-rules}}
 
-A draft they apply to comes with the folder of each one's record, whose `outcome.md` holds the outcome. The one exception is the part of a check that a claim of yours rests on: run that part alone.
+A draft they apply to comes with the folder of each one's record, whose `outcome.md` holds the outcome. The one exception is the part of a check that a claim of yours rests on: run that part alone, in your seat.
 
 {{/once-drafts}}
 {{/runner}}

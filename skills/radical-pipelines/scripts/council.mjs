@@ -47,7 +47,7 @@
 //                         `post`, a message; `wait`; `confirm`; or `redraft`; the secretary's `draft`, or `open` for one that
 //                         holds an open block, followed on that line by the digest (§ digestOf) of its copy in `drafts/`.
 //   waits/<id>.json       the last wait of the seat, while nothing has ended it: its `token`; `at`, its time; and `read`, the
-//                         number its command named.
+//                         number its command named. The hook that holds the wait touches it at every look.
 //   waits/<token>         made by the one hook that holds that wait.
 //   members/<id>/         the member: its position, its evidence, its scratch.
 //   draft/                the secretary's working draft: `commit.md`, `files/`, `messages/`.
@@ -66,7 +66,7 @@
 //                         each draft without open blocks that holds files.
 //
 //   Every file and folder written here appears whole or not at all, under a name beginning with a dot until it is whole:
-//   an interrupted command, or one whose result was lost, is run again. An entry is a command's last write, and takes the number after the last one it
+//   an interrupted command, or one whose result was lost, is run again, but for a `post`, whose entry may be written. An entry is a command's last write, and takes the number after the last one it
 //   read, or, when another took it meanwhile, is decided again on the thread as it then stands: so no command writes on
 //   what it has not read, and none needs a lock.
 //
@@ -143,7 +143,7 @@
 //   then. rp.mjs imports it as its own, so one `catch` serves both files.
 
 import { createHash } from "node:crypto";
-import { closeSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 import { isDeepStrictEqual } from "node:util";
@@ -458,7 +458,7 @@ function given(folder, round, id, talk, entries) {
   const named = (list) => list.map(({ name, record }) => `${name} — ${record}`).join("\n");
   const last = talk.open(id).at(-1)?.n ?? 0;
   return [messagesText(entries), running.length && `Guardrails you run on this draft for the whole council, before you confirm it:\n${named(running)}`,
-    read.length && `Guardrails that run once, and the record of each:\n${named(read)}`,
+    read.length && `${id === runnerOf(round.members) ? "Guardrails that already passed on the same files, which you do not run again" : "Guardrails that run once"}, and the record of each:\n${named(read)}`,
     `Once you have read this, give --read ${last} in each command, until another number comes.`].filter(Boolean).join("\n\n");
 }
 // What there is for a seat now, a member having read up to entry `read`, as text, or null when it has to wait.
@@ -497,6 +497,7 @@ const MARK_LIFE = 60e3, HOLD = 3.5 * 3600e3, POLL = 1000;
 const MARK = "[rp-council-wait ", MARKED = /^.*\[rp-council-wait (\{[^\n]*?\})\]/m;
 const UNHELD = "There is nothing for you yet, and this wait was not held, or was cut off. Run council wait again, as you last ran it. When this line comes back at once, this session lacks the hook of the Radical Pipelines plugin: report that as a blocker, and stop.";
 const waitOf = (folder, id) => { const text = textOf(waitPath(folder, id)); return text === null ? null : jsonOf(text, (reason) => fail(`${waitPath(folder, id)}: ${reason}`)); };
+const touch = (path) => { try { utimesSync(path, new Date(), new Date()); } catch (error) { if (error.code !== "ENOENT") throw error; } };
 const endWait = (folder, id) => rmSync(waitPath(folder, id), { force: true });
 
 // What `text`, a shell command's output, becomes: when it holds the mark of a wait nobody holds yet, the promise of the
@@ -517,7 +518,9 @@ export async function hold(text, { gone = () => false, limit = HOLD, report = RE
     for (;;) {
       if (!existsSync(folder)) return replaced(ENDED);
       const wait = mine();
-      if (gone() || !wait) return null;
+      if (!wait) return null;
+      if (gone()) { endWait(folder, seat); return null; }
+      touch(waitPath(folder, seat));
       const waited = Date.now() - since, news = newsFor(folder, seat, wait.read) ?? (seat === SECRETARY && waited >= report ? reportOf(folder) : waited >= limit ? AGAIN : null);
       if (news) { endWait(folder, seat); return replaced(news); }
       await new Promise((done) => { setTimeout(done, poll); });

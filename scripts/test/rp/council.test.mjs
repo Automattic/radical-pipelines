@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -501,13 +501,27 @@ describe("waiting", () => {
     assert.equal(await hold(printed, fast), null);
     stopped = true;
     assert.equal(await first, null);
-    const second = hold(printed, fast);
+    assert.equal(existsSync(join(folder, "waits/a.json")), false);
+    const again = await command("wait", folder, "a"), second = hold(again, fast);
     await command("read", folder, "a");
     assert.equal(await second, null);
+    assert.equal(await hold(again, fast), null);
     assert.equal(await hold(printed, fast), null);
     const old = await command("wait", folder, "a"), path = join(folder, "waits/a.json"), wait = JSON.parse(readFileSync(path, "utf8"));
     writeFileSync(path, JSON.stringify({ ...wait, at: wait.at - 61e3 }));
     assert.equal(await hold(old, fast), null);
+  });
+
+  it("shows that it is held by the time of its file, which goes when nobody waits for the result any more", async () => {
+    const { folder, printed } = await held(), path = join(folder, "waits/a.json");
+    let stopped = false;
+    const result = hold(printed, { ...fast, gone: () => stopped });
+    utimesSync(path, 1, 1);
+    await new Promise((done) => setTimeout(done, 40));
+    assert.ok(Date.now() - statSync(path).mtimeMs < 1000);
+    stopped = true;
+    await result;
+    assert.equal(existsSync(path), false);
   });
 
   it("is claimed by one hook, whose claim another call neither takes nor ends", async () => {
