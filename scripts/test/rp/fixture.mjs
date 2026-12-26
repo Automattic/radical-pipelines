@@ -180,13 +180,14 @@ export function plan(...args) {
   if (out.status !== 0) throw new Error(`rp next ${args.join(" ")} failed: ${out.stderr}`);
   return out.stdout.trimEnd().split("\n");
 }
-export const apply = () => plan("--apply");
-// A woken role's fields in a plan's lines: each `wake <role> <key> [<value>]` as `key: value`, a flag as true, and its
-// resources as a list.
+export const apply = () => plan("--apply", "--tool", "claude-code");
+// The fields a plan's lines give a role it wakes, or a member its secretary starts: each `wake <role> <key> [<value>]`, or
+// `member <role> <key> [<value>]`, as `key: value`, a flag as true, and its resources as a list.
 export function wakeOf(lines, role) {
   const fields = { resources: [] };
-  for (const line of lines.filter((each) => each.startsWith(`wake ${role} `))) {
-    const [key, ...value] = line.slice(`wake ${role} `.length).split(" ");
+  for (const line of lines) {
+    const [verb, name, key, ...value] = line.split(" ");
+    if (!["wake", "member"].includes(verb) || name !== role) continue;
     if (key === "resource") fields.resources.push(value.join(" "));
     else fields[key] = value.length ? value.join(" ") : true;
   }

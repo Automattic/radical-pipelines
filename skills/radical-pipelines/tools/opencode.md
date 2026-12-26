@@ -4,7 +4,7 @@ Run `opencode api` commands with your shell tool. The plugin registers each prof
 
 ## Setup actions
 
-Verify that `opencode api GET /api/plugin` lists `radical-pipelines@<version>`, that the Code Mode tool `automation.list` runs, and that `experimental.subagent_depth` in the opencode configuration is at least `2`, or is absent on opencode 2.6.0 or newer. Otherwise stop setup and point the owner to the README's opencode installation section.
+Verify that `opencode api GET /api/plugin` lists `radical-pipelines@<version>`, that the Code Mode tool `automation.list` runs, and that `experimental.subagent_depth` in the opencode configuration is at least `2`, or is absent on opencode 2.6.0 or newer. For a council of several members, it must be set to at least `3`. Otherwise stop setup and point the owner to the README's opencode installation section.
 
 ## Spawn
 
@@ -28,13 +28,13 @@ When a role's run ends, you receive a message tagged with its `sessionID` and a 
 
 ## Stop
 
-Stop a role with `opencode api POST /api/session/<session ID>/interrupt`, then each of its subagents, which `opencode api GET "/api/session?parentID=<session ID>"` lists; interrupting an idle session does nothing. Keep every role's session: it is the role's transcript.
+Stop a role with `opencode api POST /api/session/<session ID>/interrupt`, then each session below it: `opencode api GET "/api/session?parentID=<session ID>"` lists a session's own, and each of those may have more. Interrupting an idle session does nothing. Keep every role's session: it is the role's transcript.
 
 ## Health ticks
 
 - Start them with the Code Mode tool `automation.create`, passing `name`, `trigger: { type: "every", every: "<interval>" }`, and `action: { type: "prompt", prompt: "<tick prompt>" }`; each tick wakes your session with the tick prompt. List them with `automation.list`; cancel one with `automation.delete` and its `id`.
 - On a tick, `opencode api GET /api/session/active` lists the running sessions, and `opencode api GET /api/session/<session ID>` gives a role's `outcome` and its `time.busy` and `time.idle`.
-- `opencode api GET /api/session/<session ID>/permission` lists a role's pending permission requests. The owner answers them in opencode's interface; a role with one pending is blocked, not stalled.
+- `opencode api GET /api/session/<session ID>/permission` lists a session's pending permission requests: look at each role's and at those of the sessions below it. The owner answers them in opencode's interface; a role with one pending is blocked, not stalled.
 
 ## Models
 

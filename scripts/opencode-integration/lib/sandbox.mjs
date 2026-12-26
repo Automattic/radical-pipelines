@@ -166,7 +166,7 @@ function writeSandboxConfig({ xdgConfigHome, stubPort }) {
           },
         },
         // What RP's installation asks for, so a role can start its own subagents.
-        experimental: { subagent_depth: 2 },
+        experimental: { subagent_depth: 3 },
       },
       null,
       2,

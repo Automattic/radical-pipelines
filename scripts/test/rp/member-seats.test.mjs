@@ -7,7 +7,7 @@ import {
   DESIGN, INTENT, P, PIPELINE, REVIEW, SPEC, TO_SPEC,
   abs, apply, certification, check, commitAll, commitIn, configure, frontier, git, ignore, landRole, pipeline, plan, read, remove, root, run, thread, turnRecord, useRepo, wakeOf, withFrontmatter, worktreeAt, write, writeFile,
 } from "./fixture.mjs";
-import { answer, assignmentOf, commandOf, converse, councilFolder, gitIn, hold, member, put, woken } from "./seats.mjs";
+import { assignmentOf, commandOf, councilFolder, gitIn, hold, member, position, put, seated, woken } from "./seats.mjs";
 
 const TWO = [member("a"), member("b")], COUNCILS = { "spec-producer": TWO, "design-doc-producer": TWO, reviewer: TWO };
 const COMMIT = { "commit.md": "The council's result\n" };
@@ -48,9 +48,8 @@ describe("the seats of a council of several members", () => {
     for (const id of ["a", "b"]) {
       const { worktree } = wakeOf(lines, `spec-producer-${id}`);
       assert.deepEqual([worktree, head(worktree), branchOf(worktree)], [worktreeAt(`demo-spec-${id}`), head(), ""]);
-      answer(lines, `spec-producer-${id}`, "Position.\n");
     }
-    assert.equal(wakeOf(apply(), "spec-producer-secretary").worktree, realpathSync(root));
+    assert.equal(wakeOf(lines, "spec-producer-secretary").worktree, realpathSync(root));
     assert.deepEqual(branches(), ["demo", "main"]);
   });
 
@@ -63,7 +62,10 @@ describe("the seats of a council of several members", () => {
     put(join(seat, "src/app.js"), "export const a = 'edited';\n");
     put(join(seat, "scratch/repo/file.txt"), "x\n");
     gitIn(join(seat, "scratch/repo"), "init", "--quiet");
-    assert.equal(landRole("spec-producer-a"), "");
+    const out = run("land", abs(PIPELINE), "--role", "spec-producer-a");
+    assert.deepEqual([out.status, out.stdout], [1, ""]);
+    assert.match(out.stderr, /--role names a member, whose turns its secretary sees to: spec-producer-a/);
+    assert.equal(landRole("spec-producer-secretary"), "");
     assert.equal(head(), tip);
     hold("spec-producer", SPEC_DRAFT);
     write(SPEC, `${read(SPEC)}\nBy hand.\n`);
@@ -80,10 +82,10 @@ describe("the seats of a council of several members", () => {
     const lines = apply(), seat = wakeOf(lines, "spec-producer-a").worktree;
     git(root, "worktree", "remove", "--force", seat);
     const again = apply();
-    assert.deepEqual(again.filter((line) => line.includes("worktree") && !line.startsWith("wake ")), [
+    assert.deepEqual(again.filter((line) => line.includes("worktree") && !/^(?:wake|member) /.test(line)), [
       `hook before-creating-worktree spec-producer-a ${seat}`, `create-worktree spec-producer-a ${head()} ${seat}`, `hook after-creating-worktree spec-producer-a ${seat}`,
     ]);
-    assert.equal(commandOf(again, "spec-producer-a").step, 1);
+    assert.equal(commandOf(again, "spec-producer-a").folder, councilFolder("spec-producer", 1));
     assert.equal(head(seat), head());
   });
 
@@ -137,7 +139,7 @@ describe("the seats of a council of several members", () => {
     const theirs = worktreeAt("demo-spec-a-spec-b"), other = join(worktreeAt("other"), PIPELINE);
     put(join(theirs, "work.txt"), "work\n");
     git(root, "worktree", "add", "--quiet", "-b", "demo-spec-a", worktreeAt("other"));
-    const out = run("next", other, "--apply");
+    const out = run("next", other, "--apply", "--tool", "claude-code");
     assert.equal(out.status, 1);
     assert.match(out.stderr, /something is at .*demo-spec-a-spec-b, where the worktree of spec-producer-b goes/);
     assert.deepEqual([existsSync(turnRecord("demo-spec-a")), readFileSync(join(theirs, "work.txt"), "utf8")], [false, "work\n"]);
@@ -149,7 +151,7 @@ describe("the seats of a council of several members", () => {
     const missing = worktreeAt(`demo-spec-${id}`);
     git(root, "worktree", "add", "--quiet", "--detach", missing);
     rmSync(missing, { recursive: true });
-    const out = run("next", abs(PIPELINE), "--apply");
+    const out = run("next", abs(PIPELINE), "--apply", "--tool", "claude-code");
     assert.equal(out.status, 1);
     assert.match(out.stderr, new RegExp(`create-worktree .*demo-spec-${id}`));
     git(root, "worktree", "prune");
@@ -160,10 +162,10 @@ describe("the seats of a council of several members", () => {
     stopAt("stopped");
     assert.deepEqual(Object.keys(record().turns), ["spec-producer-first"]);
     git(root, "worktree", "add", "--quiet", "-b", "demo-spec-a", worktreeAt("other"));
-    const theirs = worktreeAt("demo-spec-a-spec-b"), other = run("next", join(worktreeAt("other"), PIPELINE), "--apply");
+    const theirs = worktreeAt("demo-spec-a-spec-b"), other = run("next", join(worktreeAt("other"), PIPELINE), "--apply", "--tool", "claude-code");
     assert.equal(other.status, 0, other.stderr);
     put(join(theirs, "work.txt"), "work\n");
-    const again = run("next", abs(PIPELINE), "--apply");
+    const again = run("next", abs(PIPELINE), "--apply", "--tool", "claude-code");
     assert.equal(again.status, 1);
     assert.match(again.stderr, /something is at .*demo-spec-a-spec-b, where the worktree of spec-producer-a-spec-b goes/);
     assert.deepEqual(close("--apply").filter((line) => line.startsWith("remove-worktree ")), [`remove-worktree spec-producer-first ${worktreeAt("demo-spec-first")}`]);
@@ -176,11 +178,11 @@ describe("the seats of a council of several members", () => {
     const seat = worktreeAt("demo-spec-b"), moved = worktreeAt("theirs");
     git(root, "worktree", "add", "--quiet", "--detach", seat);
     put(join(seat, "work.txt"), "work\n");
-    const out = run("next", abs(PIPELINE), "--apply");
+    const out = run("next", abs(PIPELINE), "--apply", "--tool", "claude-code");
     assert.equal(out.status, 1);
     assert.match(out.stderr, /something is at .*demo-spec-b, where the worktree of spec-producer-b goes/);
     git(root, "worktree", "move", seat, moved);
-    assert.deepEqual(woken(apply()), ["spec-producer-a", "spec-producer-b"]);
+    assert.deepEqual(seated(apply()), ["spec-producer-a", "spec-producer-b"]);
     assert.equal(hold("spec-producer", SPEC_DRAFT), "hook phase-completed 1\n");
     close("--apply");
     assert.equal(readFileSync(join(moved, "work.txt"), "utf8"), "work\n");
@@ -196,7 +198,7 @@ describe("the seats of a council of several members", () => {
     assert.match(stopped.stderr, /remove-worktree .*demo-spec-b: /);
     assert.deepEqual([existsSync(theirs), record().turns["spec-producer-a-spec-b"].worktree], [false, theirs]);
     git(root, "worktree", "add", "--quiet", "-b", "demo-spec-a", worktreeAt("other"));
-    const other = run("next", join(worktreeAt("other"), PIPELINE), "--apply");
+    const other = run("next", join(worktreeAt("other"), PIPELINE), "--apply", "--tool", "claude-code");
     assert.equal(other.status, 0, other.stderr);
     put(join(theirs, "work.txt"), "work\n");
     git(root, "worktree", "unlock", locked);
@@ -222,10 +224,10 @@ describe("the seats of a council of several members", () => {
         assert.match(out.stderr, /something is at .*demo-spec-a, where the worktree of spec-producer-a goes: move or remove it/);
       }
       git(root, "worktree", "move", seat, moved);
-      assert.deepEqual(woken(apply()), ["spec-producer-a", "spec-producer-b"]);
+      assert.deepEqual(seated(apply()), ["spec-producer-a", "spec-producer-b"]);
       git(root, "worktree", "remove", "--force", seat);
       git(root, "worktree", "move", moved, seat);
-      assert.match(run("next", abs(PIPELINE), "--apply").stderr, /something is at .*demo-spec-a, /);
+      assert.match(run("next", abs(PIPELINE), "--apply", "--tool", "claude-code").stderr, /something is at .*demo-spec-a, /);
       assert.deepEqual(close("--apply").filter((line) => line.startsWith("remove-worktree ")), [`remove-worktree spec-producer-b ${worktreeAt("demo-spec-b")}`]);
       assert.deepEqual([work(), existsSync(turnRecord())], ["work\n", false]);
     });
@@ -235,7 +237,7 @@ describe("the seats of a council of several members", () => {
     const seat = worktreeAt("demo-spec-b"), hook = abs(".git/hooks/post-checkout");
     // A folder in the mark's place, made as Git makes the worktree, keeps the mark from being written.
     const failing = () => { writeFile(".git/hooks/post-checkout", "#!/bin/sh\ncase \"$PWD\" in *demo-spec-b) mkdir \"$(git rev-parse --git-dir)/rp-member\";; esac\n"); chmodSync(hook, 0o755); };
-    const stops = () => { const out = run("next", abs(PIPELINE), "--apply"); assert.equal(out.status, 1); return out.stderr; };
+    const stops = () => { const out = run("next", abs(PIPELINE), "--apply", "--tool", "claude-code"); assert.equal(out.status, 1); return out.stderr; };
     // The first time the record gives the member no worktree, and the second the one it had.
     for (const before of [() => {}, () => git(root, "worktree", "remove", "--force", seat)]) {
       before();
@@ -246,7 +248,7 @@ describe("the seats of a council of several members", () => {
       for (let i = 0; i < 2; i++) assert.match(stops(), /something is at .*demo-spec-b, where the worktree of spec-producer-b goes: move or remove it/);
       assert.equal(readFileSync(join(seat, "work.txt"), "utf8"), "work\n");
       git(root, "worktree", "remove", "--force", seat);
-      assert.deepEqual(woken(apply()), ["spec-producer-a", "spec-producer-b"]);
+      assert.deepEqual(seated(apply()), ["spec-producer-a", "spec-producer-b"]);
     }
     git(root, "worktree", "remove", "--force", seat);
     failing();
@@ -314,7 +316,7 @@ describe("the repair of files a council of several wrote", () => {
       assert.deepEqual(certification(SPEC)?.inputs.map((pin) => pin.split("@")[0]) ?? null, pinned);
       if (name === SECRETARY) assert.deepEqual(certification(SPEC), before);
       assert.deepEqual(frontier(), then);
-      if (constraint && name === SECRETARY) assert.deepEqual(woken(apply()), ["spec-producer-a", "spec-producer-b"]);
+      if (constraint && name === SECRETARY) assert.deepEqual(seated(apply()), ["spec-producer-a", "spec-producer-b"]);
     });
 
   it("of two councils in one worktree wakes the lower phase's secretary first, and beside it each role that works alone", () => {
@@ -390,7 +392,7 @@ describe("rp close of a pipeline with councils of several", () => {
 
   it("closes in the middle of a round, and what a clone of the pipeline would hold is left as it was", () => {
     reviewing();
-    answer(apply(), "reviewer-a", "Position.\n");
+    position(apply(), "reviewer-a");
     const tip = head();
     close("--apply");
     assert.deepEqual([branches(), worktrees().length, head()], [["demo", "main"], 1, tip]);

@@ -10,10 +10,10 @@ Health tick for pipeline <pipeline slug> on branch <pipeline branch>, worktree <
 
 ## Each tick
 
-Inspect the run's worktrees and councils' folders, and the state of its roles, each seat of a council included, through `tools/<tool>.md`.
+Inspect the run's worktrees and councils' folders, and the state of its roles, through `tools/<tool>.md`. A council's secretary watches its members and recovers them: of a member, look only for pending permission requests, and look for the rest in its secretary.
 
 1. **Pending permission requests** — find them per `tools/<tool>.md` and tell the owner, who answers them.
-2. **Stalled roles** — a role that has not ended its turn, has no pending permission request, and has produced no commit, file write, or tool output for the threshold. One whose long check still shows activity is at work.
+2. **Stalled roles** — a role that has not ended its turn, has no pending permission request, and has produced no commit, file write, or tool output for the threshold. One whose long check still shows activity is at work; so is a secretary while the council folder of its round changes, or a member of it runs.
 3. **Dead roles** — a role that has not ended its turn and whose session is gone or whose turn failed.
 4. **Login or API-key errors** — a role or the orchestrator hit a provider authentication failure.
 5. **Network failures** — a tool call failed with a transient network error.
@@ -34,4 +34,4 @@ Wake or spawn a role per `../run/loop.md` § Waking a role; its assignment is al
 
 ## Escalation
 
-When recovery is exhausted, stop recovering that issue — the loop keeps watching the others — and report to the owner: the role affected (or `orchestrator`), the error verbatim, its last known progress, and the smallest owner action that would resolve it. An unavailable environment stops the run through close-out. So does a seat of a council that is not recovered: a council goes on without a member only when the owner changes its members.
+When recovery is exhausted, stop recovering that issue — the loop keeps watching the others — and report to the owner: the role affected (or `orchestrator`), the error verbatim, its last known progress, and the smallest owner action that would resolve it. An unavailable environment stops the run through close-out. So does a council's secretary that is not recovered, or one that reports a member it could not recover: a council goes on without a member only when the owner changes its members.

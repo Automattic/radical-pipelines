@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import {
   DESIGN, NOTES, PIPELINE, SPEC, abs, apply, certify, commitAll, configure, frontier, git, landRole, later, pipeline, read, root, run, thread, turnRecord, useRepo, wakeOf, withFrontmatter, write, writeFile,
 } from "./fixture.mjs";
-import { answer, assignmentOf, commandOf, converse, councilFolder, gitIn, hold, member, put, say, woken } from "./seats.mjs";
+import { assignmentOf, commandOf, converse, councilFolder, gitIn, hold, member, position, postDraft, put, review, say, seated, woken } from "./seats.mjs";
 
 const TWO = [member("a"), member("b")];
 const COUNCILS = { "spec-producer": TWO, "design-doc-producer": TWO, reviewer: TWO };
@@ -104,7 +104,7 @@ describe("each turn of a council of several members", () => {
   useRepo("origin");
 
   for (const [name, { setup, role, draft }] of Object.entries(TURNS))
-    it(`${name}: every member and then the secretary, a step at a time, and it leaves what one role alone leaves`, () => {
+    it(`${name}: one secretary to wake, with its members to start, and it leaves what one role alone leaves`, () => {
       setup();
       const alone = join(root, "../alone");
       cpSync(root, alone, { recursive: true });
@@ -113,14 +113,12 @@ describe("each turn of a council of several members", () => {
       const start = commitAll("councils"), since = head(alone), seats = ["a", "b"].map((id) => `${role}-${id}`);
 
       const first = apply(), before = everything();
-      assert.deepEqual(woken(first), seats);
+      assert.deepEqual([woken(first), seated(first)], [[`${role}-secretary`], seats]);
       const again = apply();
       assert.deepEqual(again.filter((line) => /^(?:create|move|remove|delete)-|phase-started/.test(line)), []);
-      assert.deepEqual(woken(again), seats);
+      assert.deepEqual([woken(again), seated(again)], [[`${role}-secretary`], seats]);
       assert.deepEqual(everything(), before);
-      const steps = [];
-      const landed = hold(role, { ...COMMIT, ...draft }, (seat, step) => { steps.push(`${step} ${seat}`); });
-      assert.deepEqual(steps, [...seats.map((seat) => `1 ${seat}`), `2 ${role}-secretary`, ...seats.map((seat) => `3 ${seat}`)]);
+      const landed = hold(role, { ...COMMIT, ...draft });
       assert.equal(landed, takeAlone(alone, role, draft));
       assert.deepEqual(leftBy(root, start), leftBy(alone, since));
       assert.equal(git(root, "status", "--porcelain"), "");
@@ -131,22 +129,19 @@ describe("a round under way", () => {
   useRepo("origin");
   const SPEC_DRAFT = { ...COMMIT, ...files(SPEC, "# Spec\n") };
 
-  it("changes nothing more when its plan is applied again: at every step, before and after each of its seats, and at its landing", () => {
+  it("changes nothing more when its plan is applied again: at every moment of its conversation, and at its landing", () => {
     pipeline(0, { councils: COUNCILS, guardrails: { suite: { text: "Run `suite`.", profiles: ["spec-producer"], once: true } } });
-    const record = join(councilFolder("spec-producer"), "checks/1"), asked = [];
-    const applyAgain = () => { const before = everything(); apply(); assert.deepEqual(everything(), before, asked.at(-1)); };
-    // A merge with open blocks, settled; the settled draft talked about, revised, and confirmed.
-    const answers = { "spec-producer-b": { 5: "An objection.\n" }, "spec-producer-secretary": { 2: { open: true } } };
-    const lines = converse((step) => ({ ...COMMIT, ...files(SPEC, `# Spec ${step}\n`) }), (seat, step) => {
-      asked.push(`${step} ${seat}`);
-      applyAgain();
-      for (const at of [record, record.replace(/1$/, "2")]) if (existsSync(at)) put(join(at, "outcome.md"), "passed\n");
-      return answers[seat]?.[step];
-    });
-    const members = (step) => ["a", "b"].map((id) => `${step} spec-producer-${id}`), secretary = (step) => `${step} spec-producer-secretary`;
-    assert.deepEqual(asked, [...members(1), secretary(2), ...members(3), secretary(4), ...members(5), ...members(6), secretary(7), ...members(8)]);
-    assert.ok(lines.includes("land spec-producer"));
-    applyAgain();
+    const lines = apply(), secretary = "spec-producer-secretary", folder = councilFolder("spec-producer"), draft = (n) => ({ ...COMMIT, ...files(SPEC, `# Spec ${n}\n`) });
+    const applyAgain = (what) => { const before = everything(); apply(); assert.deepEqual(everything(), before, what); };
+    // A draft with open blocks, talked about; the next objected to; and the last confirmed.
+    const moments = {
+      "a round just opened": () => {}, "one position": () => position(lines, "spec-producer-a"), "every position": () => position(lines, "spec-producer-b"),
+      "a draft with open blocks": () => assert.equal(postDraft(lines, secretary, draft(1), { open: true }).status, 0), "its review": () => review(lines, () => undefined, true),
+      "a draft": () => { assert.equal(postDraft(lines, secretary, draft(2)).status, 0); put(join(folder, "checks/1/outcome.md"), "passed\n"); }, "an objection": () => review(lines, (seat) => seat.endsWith("-b") ? "An objection.\n" : undefined),
+      "the last draft": () => { assert.equal(postDraft(lines, secretary, draft(3)).status, 0); put(join(folder, "checks/2/outcome.md"), "passed\n"); }, "its confirmation": () => assert.equal(review(lines), true),
+    };
+    for (const [what, happen] of Object.entries(moments)) { happen(); applyAgain(what); }
+    assert.ok(apply().includes("land spec-producer"));
     assert.equal(landRole("spec-producer"), "hook phase-completed 1\n");
   });
 
@@ -158,7 +153,7 @@ describe("a round under way", () => {
     assert.deepEqual(frontier(), ["respond spec"]);
     const lines = apply();
     assert.equal(lines[0], "frontier produce design-doc");
-    assert.deepEqual(woken(lines), ["design-doc-producer-a", "design-doc-producer-b"]);
+    assert.deepEqual(seated(lines), ["design-doc-producer-a", "design-doc-producer-b"]);
     hold("design-doc-producer", { ...COMMIT, ...files(DESIGN, "# Design doc\n") });
     assert.deepEqual(frontier(), ["respond spec"]);
     const spec = apply();
@@ -167,9 +162,8 @@ describe("a round under way", () => {
 
   it("gives way to a malformed file, which its author repairs, and then goes on with nothing lost", () => {
     pipeline(1, { councils: { "design-doc-producer": TWO } });
-    const lines = apply();
-    answer(lines, "design-doc-producer-a", "Position of a.\n");
-    landRole("design-doc-producer-a");
+    position(apply(), "design-doc-producer-a", "Position of a.\n");
+    landRole("design-doc-producer-secretary");
     write(SPEC, withFrontmatter({ status: "x" }, "# Spec\n"));
     commitAll("a malformed spec");
     const repair = apply();
@@ -179,38 +173,36 @@ describe("a round under way", () => {
     commitAll("repair");
     assert.equal(landRole("spec-producer"), "");
     const back = apply();
-    assert.deepEqual(woken(back), ["design-doc-producer-b"]);
+    assert.deepEqual(woken(back), ["design-doc-producer-secretary"]);
     assert.ok(!back.some((line) => line.startsWith("hook phase-started")));
     assert.equal(hold("design-doc-producer", { ...COMMIT, ...files(DESIGN, "# Design doc\n") }), "hook phase-completed 2\n");
   });
 
-  it("asks a seat again that ended its turn without answering, stalls at the third, and goes on after rp start", () => {
+  it("wakes its secretary again after a turn that ended before the round, stalls at the third with nothing new in the thread, and goes on after rp start", () => {
     pipeline(0, { councils: COUNCILS });
-    apply();
-    answer(apply(), "spec-producer-a", "Position of a.\n");
+    position(apply(), "spec-producer-a");
     for (let n = 1; n <= 3; n++) {
-      assert.deepEqual(woken(apply()), ["spec-producer-b"]);
+      assert.deepEqual(woken(apply()), ["spec-producer-secretary"]);
       // Landing the turn twice counts it once.
-      for (const _ of [1, 2]) assert.equal(landRole("spec-producer-b"), "");
+      for (const _ of [1, 2]) assert.equal(landRole("spec-producer-secretary"), "");
     }
     const record = readFileSync(turnRecord(), "utf8");
-    assert.deepEqual(apply(), ["frontier produce spec", `stalled spec-producer ${councilFolder("spec-producer")}: spec-producer-b ended three turns without answering`]);
+    assert.deepEqual(apply(), ["frontier produce spec", `stalled spec-producer ${councilFolder("spec-producer")}: the secretary ended three turns with nothing new in the thread`]);
     assert.equal(readFileSync(turnRecord(), "utf8"), record);
     writeFileSync(join(root, "../config.json"), read("config.json"));
     assert.equal(run("start", abs(PIPELINE), "--branch", "demo", "--config", join(root, "../config.json"), "--apply").status, 0);
-    assert.deepEqual(woken(apply()), ["spec-producer-b"]);
+    assert.deepEqual(woken(apply()), ["spec-producer-secretary"]);
     assert.equal(hold("spec-producer", SPEC_DRAFT), "hook phase-completed 1\n");
   });
 
   it("stalled after eight drafts, ends at rp start, and the next plan opens another that names it", () => {
     pipeline(0, { councils: COUNCILS });
-    const lines = converse(SPEC_DRAFT, (seat, step) => step > 1 && seat === "spec-producer-a" && step % 3 === 0 ? "An objection.\n" : undefined);
+    const lines = converse(SPEC_DRAFT, (seat) => seat === "spec-producer-a" ? "An objection.\n" : undefined);
     assert.deepEqual(lines, ["frontier produce spec", `stalled spec-producer ${councilFolder("spec-producer")}: eight drafts without agreement`]);
-    assert.equal(JSON.parse(readFileSync(join(councilFolder("spec-producer"), "round.json"), "utf8")).steps.length, 24);
     writeFileSync(join(root, "../config.json"), read("config.json"));
     assert.equal(run("start", abs(PIPELINE), "--branch", "demo", "--config", join(root, "../config.json"), "--apply").status, 0);
     const next = apply();
-    assert.deepEqual(commandOf(next, "spec-producer-a"), { folder: councilFolder("spec-producer", 2), role: "spec-producer-a", step: 1 });
+    assert.deepEqual(commandOf(next, "spec-producer-a"), { folder: councilFolder("spec-producer", 2), role: "spec-producer-a" });
     assert.ok(assignmentOf(next, "spec-producer-a").includes(councilFolder("spec-producer", 1)));
   });
 
@@ -224,24 +216,18 @@ describe("a round under way", () => {
     assert.equal(head(), tip);
   });
 
-  it("completes the council's thread when its draft is confirmed", () => {
-    pipeline(0, { councils: COUNCILS });
-    converse(SPEC_DRAFT);
-    assert.match(readFileSync(join(councilFolder("spec-producer"), "thread.md"), "utf8"), /## Step 3, b: confirms the draft/);
-  });
-
-  // The configured members, before any answer, after some, and after all: the round is over, and its answers stay in it.
-  const answered = { "before any answer": 0, "after one": 1, "after every one": 2 };
+  // The configured members, before any position, after some, and after all: the round is over, and what was said stays in it.
+  const answered = { "before any position": 0, "after one": 1, "after every one": 2 };
   for (const [when, count] of Object.entries(answered))
     it(`whose members changed ${when} is over, and a new one opens that names it`, () => {
       pipeline(0, { councils: COUNCILS });
       const lines = apply();
-      for (const id of ["a", "b"].slice(0, count)) answer(lines, `spec-producer-${id}`, `Position of ${id}.\n`);
+      for (const id of ["a", "b"].slice(0, count)) position(lines, `spec-producer-${id}`);
       const old = filesUnder(councilFolder("spec-producer"));
       configure({ councils: { "spec-producer": [member("b"), member("c")] } });
       commitAll("another member");
       const next = apply();
-      assert.deepEqual(woken(next), ["spec-producer-b", "spec-producer-c"]);
+      assert.deepEqual(seated(next), ["spec-producer-b", "spec-producer-c"]);
       assert.equal(commandOf(next, "spec-producer-b").folder, councilFolder("spec-producer", 2));
       assert.ok(assignmentOf(next, "spec-producer-c").includes(councilFolder("spec-producer", 1)));
       assert.deepEqual(filesUnder(councilFolder("spec-producer")), old);
@@ -262,7 +248,7 @@ describe("a round under way", () => {
     write(SPEC, "# Spec\n");
     commitAll("the spec");
     assert.equal(landRole("spec-producer"), "hook phase-completed 1\n");
-    assert.deepEqual(woken(apply()), ["design-doc-producer-a", "design-doc-producer-b"]);
+    assert.deepEqual(seated(apply()), ["design-doc-producer-a", "design-doc-producer-b"]);
   });
 
   it("whose opening stopped halfway opens again once the cause is repaired, with one round and every seat", () => {
@@ -271,12 +257,12 @@ describe("a round under way", () => {
     const missing = join(root, ".worktrees/demo-spec-b");
     git(root, "worktree", "add", "--quiet", "--detach", missing);
     rmSync(missing, { recursive: true });
-    const out = run("next", abs(PIPELINE), "--apply");
+    const out = run("next", abs(PIPELINE), "--apply", "--tool", "claude-code");
     assert.equal(out.status, 1);
     assert.match(out.stderr, /next --apply: create-worktree .*demo-spec-b/);
     git(root, "worktree", "prune");
     const lines = apply();
-    assert.deepEqual(woken(lines), ["spec-producer-a", "spec-producer-b"]);
+    assert.deepEqual(seated(lines), ["spec-producer-a", "spec-producer-b"]);
     assert.deepEqual(["a", "b"].map((id) => head(wakeOf(lines, `spec-producer-${id}`).worktree)), [head(), head()]);
     assert.equal(commandOf(lines, "spec-producer-a").folder, councilFolder("spec-producer", 1));
     assert.equal(hold("spec-producer", SPEC_DRAFT), "hook phase-completed 1\n");
@@ -287,7 +273,7 @@ describe("a round under way", () => {
     apply();
     rmSync(councilFolder("spec-producer"), { recursive: true });
     const lines = apply();
-    assert.deepEqual(woken(lines), ["spec-producer-a", "spec-producer-b"]);
+    assert.deepEqual(seated(lines), ["spec-producer-a", "spec-producer-b"]);
     assert.equal(commandOf(lines, "spec-producer-a").folder, councilFolder("spec-producer", 1));
   });
 

@@ -11,8 +11,8 @@ import process from "node:process";
 
 // The conversation of a council of several members, in its council folder (council.mjs).
 import {
-  COUNCIL_COMMANDS, COUNCIL_ROLES, MEMBER_ID, RpError, SECRETARY, applyStep, continueRound, earlierRounds, endTurn, fail, firstStep, isHash, isObject, misuse, modeOf, newDraft, newRoundFolder, nextStep,
-  openRound, pathsOf, readRound, requirePosted, roleNameOf, rosterOf, runnerOf, wrong,
+  COUNCIL_COMMANDS, COUNCIL_ROLES, MEMBER_ID, RpError, SECRETARY, checksOf, continueRound, earlierRounds, endTurn, fail, isHash, isObject, misuse, modeOf, newRoundFolder, nextStep,
+  openRound, pathsOf, readRound, requirePosted, roleNameOf, rosterOf, runnerOf, wakeSecretary, wrong,
 } from "./council.mjs";
 
 // A malformed pipeline file: the frontier names it and nothing is computed from it.
@@ -1311,15 +1311,15 @@ function factsOf({ root, folder, state: { config } }, wake, tip) {
 
 // The files of a wake's assignment (templates/README.md), each as [path, contents]: the assignment, at
 // `rp/<the wake's profile>.md` in its worktree's private git directory, and on the review's later turn the diff it reads
-// beside it. `tip` is the turn commit, `reviewHead` the review council's review head, and `step` the step of a round the
-// wake answers, or null. Everything is read and checked before anything is returned.
-function assignmentOf(ctx, wake, tip, reviewHead, step = null) {
+// beside it. `tip` is the turn commit, `reviewHead` the review council's review head, and `round` the round the wake is a
+// seat of (§ applyPlan), or null. Everything is read and checked before anything is returned.
+function assignmentOf(ctx, wake, tip, reviewHead, round = null) {
   const { root, folder, state, record } = ctx, { config } = state;
   const { role, member, turn, worktree, gitDir } = wake, secretary = wake.profile === SECRETARY;
   const at = (path) => join(worktree, folder, path);
 
   // The carried texts, expanded for the role, but for a guardrail's that the round keeps, expanded already for its record.
-  const { facts, keeps, expand } = factsOf(ctx, wake, tip), kept = step?.applied.texts;
+  const { facts, keeps, expand } = factsOf(ctx, wake, tip), kept = round?.kept;
   const carried = {
     guardrails: carriedOf(config, "guardrails", role.profile, expand("guardrails"), kept),
     resources: carriedOf(config, "resources", role.profile, expand("resources")),
@@ -1332,7 +1332,7 @@ function assignmentOf(ctx, wake, tip, reviewHead, step = null) {
   const carries = secretary || repair ? ["commit-format"] : Object.keys(carried);
   const laterInputs = [...state.docs.values()].filter((doc) => doc.kind === "later" && (!artifact || doc.targets.includes(artifact.phase.name))).map((doc) => at(doc.path));
   // A member of a council of several writes in its own folder of the council folder.
-  const own = step && !secretary ? pathsOf(step.folder).member(member.id) : null;
+  const own = round && !secretary ? pathsOf(round.folder).member(member.id) : null;
   const values = {
     ...facts, ...carried, council: Boolean(own),
     facts: carries.some((key) => keeps[key]?.size) ? FACTS.map((name) => `- \`{${name}}\`: ${facts[name]}`.trimEnd()) : [],
@@ -1378,48 +1378,56 @@ function assignmentOf(ctx, wake, tip, reviewHead, step = null) {
     try { template = readFileSync(path, "utf8"); } catch (error) { fail(`cannot read ${path}: ${error.message}`); }
     return fill(template, given, path);
   };
-  const seated = step || secretary ? { ...seatValuesOf(wake, step, { artifact, at, later }), ...values } : values;
-  const text = secretary ? filled(SECRETARY, { ...seated, ...secretaryValuesOf(wake, step, artifact) }) : own ? `${filled(templateName, seated)}\n${filled("council-member", { ...seated, ...memberValuesOf(wake, step, artifact, config) })}` : filled(templateName, values);
+  const seated = round || secretary ? { ...seatValuesOf(wake, round, { artifact, at, later }), ...values } : values;
+  const text = secretary ? filled(SECRETARY, { ...seated, ...secretaryValuesOf(wake, round, artifact) }) : own ? `${filled(templateName, seated)}\n${filled("council-member", { ...seated, ...memberValuesOf(wake, round, artifact, config) })}` : filled(templateName, values);
   files.unshift([join(gitDir, "rp", `${wake.profile}.md`), text]);
   return files;
 }
-// The values every seat of a council of several gets beside its role's: where its round stands, empty on a Repair, which
-// belongs to none, and the kind of turn its council takes. Its role's values replace those of the same name.
-function seatValuesOf({ role, turn }, step, { artifact, at, later }) {
+// The values every seat of a council of several gets beside its role's: its round's, empty on a Repair, which belongs to
+// none, and the kind of turn its council takes. Its role's values replace those of the same name.
+function seatValuesOf({ name, role, turn }, round, { artifact, at, later }) {
   const none = { produce: false, respond: false, threads: [], thread: "", diff: "" };
   return {
-    ...none,
-    step: step ? String(step.next.step) : "", "step-kind": step?.next.kind ?? "",
-    "council-thread": step ? pathsOf(step.folder).thread : "", "council-folder-arg": step ? shellWord(step.folder) : "",
-    "earlier-rounds": step ? earlierRounds(step.folder) : [],
-    artifact: step && turn.mode === "Respond" ? at(artifact.path) : "",
-    review: reviews(role), "review-first": Boolean(step) && reviews(role) && !later, "review-later": Boolean(later),
+    ...none, seat: name,
+    "council-thread": round ? pathsOf(round.folder).thread : "", "council-folder-arg": round ? shellWord(round.folder) : "",
+    "earlier-rounds": round ? earlierRounds(round.folder) : [],
+    artifact: round && turn.mode === "Respond" ? at(artifact.path) : "",
+    review: reviews(role), "review-first": Boolean(round) && reviews(role) && !later, "review-later": Boolean(later),
   };
 }
-// A member's own. A guardrail that runs once is the runner's to run in the step that assigns it, until its record stands;
-// every other member, and the runner in every other step, reads its record. A producer council's waits for a draft in the
-// steps that give it no check.
-function memberValuesOf({ role, member }, { folder, next, members, applied: { assigned, checks } }, artifact, config) {
-  const runner = member.id === runnerOf(members), running = runner && assigned ? checks.filter((check) => !check.stands) : [], posted = newDraft(folder, next.step);
+// A member's own. The first member runs each guardrail that runs once whose record does not stand, and every other member
+// reads its record. A review's are known when the round opens; a producer council's come with each draft (council.mjs).
+function memberValuesOf({ role, member }, { folder, members, guardrails }, artifact, config) {
+  const runner = member.id === runnerOf(members), checks = checksOf(folder), running = runner ? checks.filter((check) => !check.stands) : [];
   const named = ({ guardrail, folder: record }) => `${guardrail} — ${record}`;
   return {
     "other-members": members.filter((id) => id !== member.id).join(", "),
     "member-folder": pathsOf(folder).member(member.id),
     "published-supporting-folder": artifact ? supportingOf(artifact) : "",
-    draft: next.draft ?? "", position: next.kind === "Position", confirming: posted === "post", "open-blocks": posted === "open", "later-respond": next.kind === "Respond" && !posted,
     runner, "once-run": running.map(named), "once-read": checks.filter((check) => !running.includes(check)).map(named),
-    "all-apply": next.kind === "Position" ? guardrailsOf(config, role.profile, { once: false }).map(({ name }) => name) : [],
-    "once-later": artifact && !checks.length ? guardrailsOf(config, role.profile, { once: true }).map(({ name }) => name) : [],
+    "all-apply": guardrailsOf(config, role.profile, { once: false }).map(({ name }) => name),
+    "once-drafts": artifact ? guardrails.map(({ name }) => name) : [],
   };
 }
-// A secretary's own.
-function secretaryValuesOf({ name }, step, artifact) {
-  const paths = step && pathsOf(step.folder);
+// A secretary's own: of each member, all it takes to start it.
+function secretaryValuesOf({ role }, round, artifact) {
+  const paths = round && pathsOf(round.folder);
   return {
-    seat: name, members: step ? step.members.map((id) => `${id} — ${paths.member(id)}`) : [],
-    "council-folder": step?.folder ?? "", draft: paths?.draft ?? "", map: paths?.map ?? "",
+    members: round ? round.seats.map(({ name, member, profile, model, subagentModel, worktree, assignment }) => [`### ${member.id}`, "", `- Instance name: ${round.pipeline} ${profile} ${member.id}`, `- Profile: ${profile}`,
+      `- Model: ${model ?? "yours"}`, ...(subagentModel ? [`- Subagent model: ${subagentModel}`] : []), `- Worktree: ${worktree}`, `- Assignment: ${assignment}`, `- Folder: ${paths.member(member.id)}`].join("\n")) : [],
+    mechanics: round?.mechanics ?? "",
+    "council-folder": round?.folder ?? "", draft: paths?.draft ?? "", map: paths?.map ?? "",
     documents: artifact ? [artifact.path, `${supportingOf(artifact)}/`] : [],
   };
+}
+// How a secretary starts, wakes, and stops its members in the agentic coding tool `tool`: the sections of the skill's file
+// for that tool that say how the orchestrator does it with its roles.
+const TOOLS = fileURLToPath(new URL("../tools/", import.meta.url)), MECHANICS = ["Spawn", "Resume", "Find a role after a compaction", "Turn end", "Stop"];
+function mechanicsOf(tool) {
+  const known = readdirSync(TOOLS).filter((name) => name.endsWith(".md")).map((name) => name.slice(0, -".md".length)).sort();
+  if (!known.includes(tool)) misused("next", `${tool ? `--tool names no tool: ${tool}` : "--tool <tool> is required while a council of several members takes its turn"}: one of ${known.join(", ")}`);
+  const path = join(TOOLS, `${tool}.md`), sections = readFileSync(path, "utf8").split(/^(?=## )/m);
+  return MECHANICS.map((name) => `#${(sections.find((section) => section.startsWith(`## ${name}\n`)) ?? fail(`cannot read ${path}: it has no section ${name}`)).trimEnd()}`).join("\n\n");
 }
 // The profile's guardrails that a council runs `once`, or those every member applies, each `{ name, text }`.
 const guardrailsOf = (config, profile, { once }) => Object.entries(config.guardrails).filter(([, entry]) => Boolean(entry.once) === once && entry.profiles.includes(profile)).map(([name, { text }]) => ({ name, text }));
@@ -1660,11 +1668,12 @@ function openRoundOf(record, config) {
 
 // The step's plan (README.md § `next`), its frontier lines in `entries`: a review that ended its turn without landing, or
 // a council's confirmed draft, to land first; a council that is `stalled`; or the worktrees, branches, assignments, and
-// woken roles the frontier dispatches, a review under repair's beside them, or the ones of the next step of the open
-// round, whatever the frontier. `round` is the round whose step it is, and `held` says that the open one goes on behind it.
+// woken roles the frontier dispatches, a review under repair's beside them, or the secretary of the open round, whatever the
+// frontier. `seats` are the members a woken secretary starts, `round` is their round, and `held` says that the open one goes
+// on behind the plan.
 async function planOf(ctx) {
   const { root, folder, pipelinesRoot, tip, state, frontier: entries, pipelineBranch, record, main } = ctx, { config } = state;
-  const plan = { ...noActions(), entries, land: [], stalled: null, fix: [], wakes: [], started: [], round: null, held: false };
+  const plan = { ...noActions(), entries, land: [], stalled: null, fix: [], seats: [], wakes: [], started: [], round: null, held: false };
 
   // The review branch holding unlanded commits is never moved back or rebuilt: its turn lands, or its author repairs what
   // its landing would reject. A round's turn on it holds no commit.
@@ -1717,8 +1726,8 @@ async function planOf(ctx) {
     const build = await reviewBuildOf(root, folder, pipelinesRoot, tip, ctx.mergeBase ?? mergeBaseOf(root, config.baseBranch, tip));
     return { review: true, ...build, commit: reviewTip && isBuilt(root, reviewTip, build) ? reviewTip : null };
   };
-  const wake = (fields, carriesResources) => plan.wakes.push({ ...fields, assignment: join(fields.gitDir, "rp", `${fields.profile}.md`),
-    model: modelsOf(config, fields.role.profile, fields.profile === SECRETARY ? SECRETARY : fields.member.id).model,
+  const wake = (fields, carriesResources, among = plan.wakes) => among.push({ ...fields, assignment: join(fields.gitDir, "rp", `${fields.profile}.md`),
+    ...(({ model, "subagent-model": subagentModel }) => ({ model, subagentModel }))(modelsOf(config, fields.role.profile, fields.profile === SECRETARY ? SECRETARY : fields.member.id)),
     resources: carriesResources ? Object.entries(config.resources).filter(([, entry]) => entry.profiles.includes(fields.role.profile)).map(([name]) => name) : [] });
   // A role's turn outside any round: its one member's; or for a council of several, whose files alone bring it here, a
   // Repair by its secretary. Two secretaries never share a worktree: the lower phase's comes first.
@@ -1729,15 +1738,15 @@ async function planOf(ctx) {
     const [member] = secretary ? [null] : membersOf(config, role.profile);
     wake({ name, profile, role, member, turn, inPlace, ...place }, !secretary && !(reviews(role) && turn.malformed.length));
   };
-  // A step of a round: each seat that answers it. Opening the round places every seat.
-  const step = (round) => {
-    const { role, members, next, opening, head } = round, turn = turnOf(role, round.frontier);
-    for (const id of [...members, SECRETARY]) {
-      const name = roleNameOf(role.name, id), answers = next.seats.includes(name), secretary = id === SECRETARY;
-      if (!answers && !opening) continue;
-      const place = secretary ? seat(role, name, reviews(role) ? head : null) : memberSeat(role, name, id, round);
-      if (answers) wake({ name, profile: secretary ? SECRETARY : role.profile, role, member: secretary ? null : membersOf(config, role.profile).find((member) => member.id === id), turn, inPlace: false, seated: true, ...place }, !secretary);
+  // A round: its secretary, woken, and the members it starts.
+  const convene = (round) => {
+    const { role, members, head } = round, turn = turnOf(role, round.frontier), held = { role, turn, inPlace: false, seated: true };
+    for (const id of members) {
+      const name = roleNameOf(role.name, id);
+      wake({ ...held, name, profile: role.profile, member: membersOf(config, role.profile).find((member) => member.id === id), ...memberSeat(role, name, id, round) }, true, plan.seats);
     }
+    const name = roleNameOf(role.name, SECRETARY);
+    wake({ ...held, name, profile: SECRETARY, member: null, ...seat(role, name, reviews(role) ? head : null) }, false);
     plan.round = round;
   };
 
@@ -1750,11 +1759,11 @@ async function planOf(ctx) {
     }
     plan.fix = entries.filter((entry) => !ROLES.some((writer) => writes(writer, entry.target)));
   } else if (role && free(role)) {
-    if (open) step({ ...open, head: { review: reviews(role), commit: open.commit } });
+    if (open) convene({ ...open, head: { review: reviews(role), commit: open.commit } });
     else if (!isCouncil(config, role.profile)) await alone(role, turnOf(role, entries[0]));
     else {
       const members = idsOf(config, role.profile);
-      step({ role, members, frontier: entries[0], tip, folder: newRoundFolder(join(councilsFolderOf(ctx, config), role.name)), next: firstStep(role.name, members), opening: true,
+      convene({ role, members, frontier: entries[0], tip, folder: newRoundFolder(join(councilsFolderOf(ctx, config), role.name)), opening: true,
         head: reviews(role) ? await reviewHead() : { review: false, commit: tip } });
     }
   }
@@ -1794,11 +1803,14 @@ function planLines(plan) {
   for (const wake of plan.wakes) lines.push(...(wake.inPlace ? wake.turn.malformed : []).map((entry) => `repair ${wake.name} ${frontierText(entry)}`));
   const { before, actions, after } = actionLines(plan);
   lines.push(...before, ...actions, ...after, ...plan.started.map((n) => `hook phase-started ${n}`));
-  for (const { name, profile, role, member, seated, model, worktree, assignment, resources } of plan.wakes) {
-    const field = (key, value) => `wake ${name} ${key} ${value}`;
-    lines.push(`hook before-spawning-agent ${name}`, field("profile", profile), ...(seated && member ? [field("member", member.id)] : []), ...(model ? [field("model", model)] : []),
-      field("phase", role.phase), field("worktree", worktree), field("assignment", assignment), ...resources.map((resource) => field("resource", resource)),
-      `hook after-spawning-agent ${name}`, ...landing(name));
+  const facts = (verb, { name, profile, role, member, seated, model, subagentModel, worktree, assignment, resources }) => Object.entries({
+    profile, member: seated && member?.id, model, "subagent-model": verb === "member" && subagentModel, phase: role.phase, worktree, assignment })
+    .filter(([, value]) => value).map(([key, value]) => `${verb} ${name} ${key} ${value}`).concat(resources.map((resource) => `${verb} ${name} resource ${resource}`));
+  // The hooks around a secretary's spawning go around its members' too, as it starts them.
+  const spawning = (moment, seats) => seats.map(({ name }) => `hook ${moment}-spawning-agent ${name}`);
+  for (const wake of plan.wakes) {
+    const seats = wake.seated ? plan.seats : [];
+    lines.push(...spawning("before", [wake, ...seats]), ...facts("wake", wake), ...seats.flatMap((seat) => facts("member", seat)), ...spawning("after", [wake, ...seats]), ...landing(wake.name));
   }
   return lines;
 }
@@ -1865,13 +1877,14 @@ async function applyActions(root, plan, act, pipelineBranch) {
 }
 // What the reviewer's recorded turn holds of the last review that landed, which each of its later turns keeps.
 const lastReviewIn = ({ members, reviewed } = {}) => members ? { members, reviewed } : {};
-// Carries out a step's plan: what it does to worktrees and branches, the step of its round, each woken role's assignment,
-// and the turn record. A plan that wakes nobody because a round's draft lands or its council is stalled only completes the
-// council's thread, and one that names another turn to land changes nothing.
-async function applyPlan(ctx, plan) {
+// Carries out a step's plan: what it does to worktrees and branches, the round it opens, each woken role's assignment and
+// that of each member a woken secretary starts, with the tool `tool`, and the turn record. A plan that names a turn to land
+// or a stalled council changes nothing.
+async function applyPlan(ctx, plan, tool) {
   const { root, folder, state, frontier: entries, pipelineBranch, record } = ctx, { config } = state, { round } = plan;
   const act = actOf("next"), save = (data) => act("write the turn record", () => writeRecord(root, pipelineBranch, data));
-  if (plan.land.length || plan.stalled) return round && act(`write the thread of ${round.folder}`, () => void applyStep(round.folder, round.next));
+  if (plan.land.length || plan.stalled) return;
+  const mechanics = round && mechanicsOf(tool);
   // Every assignment of a round is written from the pipeline its commit holds, under today's configuration.
   const opened = round && parseFiles(await readCommit(root, round.tip, folder), `${round.tip}:${folder}`, config, true);
   if (opened?.invalid.length) fail(`next --apply: the round reads the pipeline at ${round.tip}, whose ${opened.invalid[0].path} is malformed: ${opened.invalid[0].reason}: commit its repair, then plan again`);
@@ -1884,33 +1897,37 @@ async function applyPlan(ctx, plan) {
   }
   await applyActions(root, plan, act, pipelineBranch);
   if (round?.opening) {
-    const { role, tip, members, commit, frontier: entry } = round, { turns } = readRecord(root, pipelineBranch);
+    const { role, tip, commit } = round, { turns } = readRecord(root, pipelineBranch);
     const worktree = reviews(role) ? worktreeOf(root, branchOfRole(pipelineBranch, role)) : root;
     turns[role.name] = { worktree, branch: branchOfRole(pipelineBranch, role), commit, ...(reviews(role) ? { "review-head": commit } : {}), round: round.folder, ...lastReviewIn(turns[role.name]) };
     await save({ ...record, folder, turns, complete: completePhases(state, entries), reported: [], round: { role: role.name, folder: round.folder, tip }, councils: councilsFolderOf(ctx, config) });
-    await act(`open the round ${round.folder}`, () => openRound(round.folder, { role: role.name, pipeline: join(root, folder), commit, members, frontier: entry }));
   }
-  const step = round && { ...round, applied: null };
+  // The seats' round, as their assignments are written from it.
+  let seated = null;
   if (round) {
     ctx = { ...ctx, state: opened };
-    // The guardrails that run once, as the runner is given them.
-    const { role } = round, id = runnerOf(round.members), name = roleNameOf(role.name, id), { worktree } = readRecord(root, pipelineBranch).turns[name];
-    const { expand } = factsOf(ctx, { name, role, profile: role.profile, member: { id }, worktree, branch: branchOfRole(pipelineBranch, role) }, round.commit);
-    const guardrails = guardrailsOf(config, role.profile, { once: true }).map((each) => ({ ...each, text: expand("guardrails")(each.text) }));
-    const own = `${folder}/threads`, sameFiles = (a, b) => Boolean(commitOf(root, a)) && !gitBytes(root, ["diff", "--name-only", a, b, "--", ".", `:(top,exclude,literal)${own}`]).length;
-    step.applied = await act(`open the step ${round.next.step} of ${round.folder}`, () => applyStep(round.folder, round.next, { guardrails, sameFiles }));
+    // The guardrails that run once, as the runner is given them. The round keeps the texts it opened with.
+    const { role, members, commit } = round, id = runnerOf(members), runner = plan.seats.find(({ member }) => member.id === id);
+    const { expand } = factsOf(ctx, runner, commit), guardrails = guardrailsOf(config, role.profile, { once: true }).map((each) => ({ ...each, text: expand("guardrails")(each.text) }));
+    if (round.opening) {
+      const own = `${folder}/threads`, sameFiles = (a, b) => Boolean(commitOf(root, a)) && !gitBytes(root, ["diff", "--name-only", a, b, "--", ".", `:(top,exclude,literal)${own}`]).length;
+      await act(`open the round ${round.folder}`, () => openRound(round.folder, { role: role.name, pipeline: join(root, folder), commit, members, frontier: round.frontier, guardrails }, sameFiles));
+    }
+    const { guardrails: held } = readRound(round.folder), now = new Map(guardrails.map(({ name, text }) => [name, text]));
+    seated = { folder: round.folder, members, guardrails: held, seats: plan.seats, mechanics, pipeline: basename(folder), kept: Object.fromEntries(held.filter(({ name, text }) => now.get(name) !== text).map(({ name, text }) => [name, text])) };
+    await act(`wake the secretary of ${round.folder}`, () => wakeSecretary(round.folder));
   }
   const current = readRecord(root, pipelineBranch), turns = { ...current.turns };
-  for (const wake of plan.wakes)
+  for (const wake of [...plan.seats, ...plan.wakes])
     await act(`write ${wake.assignment}`, () => {
-      const { name, role, member, turn, worktree, branch, seated, inPlace } = wake;
-      const tip = seated ? round.commit : requireCommit(worktree, "HEAD", "HEAD");
-      const reviewHead = !reviews(role) ? null : seated ? tip : reviewHeadOf(root, tip) ?? fail(`${worktree} is at ${tip}, which holds no review head`);
-      for (const [path, contents] of assignmentOf(ctx, wake, tip, reviewHead, seated ? step : null)) {
+      const { name, role, member, turn, worktree, branch, inPlace } = wake;
+      const tip = wake.seated ? round.commit : requireCommit(worktree, "HEAD", "HEAD");
+      const reviewHead = !reviews(role) ? null : wake.seated ? tip : reviewHeadOf(root, tip) ?? fail(`${worktree} is at ${tip}, which holds no review head`);
+      for (const [path, contents] of assignmentOf(ctx, wake, tip, reviewHead, wake.seated ? seated : null)) {
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, contents);
       }
-      if (seated) { turns[name] = { worktree, commit: tip, round: round.folder }; return; }
+      if (wake.seated) { turns[name] = { worktree, commit: tip, round: round.folder }; return; }
       // Who gives the review: the member that takes the turn, not one that repairs a file.
       const last = current.turns[name] ?? {}, gives = !turn.malformed.length ? member?.id : inPlace ? last.member : null;
       turns[name] = { worktree, branch, commit: tip, ...(reviewHead ? { "review-head": reviewHead, ...(gives ? { member: gives } : {}), ...lastReviewIn(last) } : {}) };
@@ -1926,7 +1943,7 @@ async function cmdNext(args) {
   const ctx = await contextOf(placeOf(args, "next"));
   const plan = await planOf(ctx);
   process.stdout.write(`${planLines(plan).join("\n")}\n`);
-  if (args.apply) await applyPlan(ctx, plan);
+  if (args.apply) await applyPlan(ctx, plan, args.tool);
 }
 
 // --- start and close -----------------------------------------------------------------
@@ -2013,7 +2030,7 @@ async function cmdStart(args) {
     try { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, bytes); }
     catch (error) { fail(error.message); }
   });
-  // A stalled council goes on: its seats are asked again, or its round is over (council.mjs § continueRound).
+  // A stalled council goes on: its secretary is woken again, or its round is over (council.mjs § continueRound).
   if (record.round) await act(`continue the round ${record.round.folder}`, () => { if (!continueRound(record.round.folder)) writeRecord(root, branch, { ...record, round: null }); });
 }
 
@@ -2075,12 +2092,12 @@ async function cmdClose(args) {
 
 // Lands a role's recorded turn (README.md § `land`): verifies it, brings its commits onto the pipeline branch, certifies
 // what it landed, and commits, then prints the phases its landing made complete. Every check comes before the pipeline
-// branch moves, so a stop lands nothing. A seat's turn in a round lands nothing: it ends.
+// branch moves, so a stop lands nothing. A secretary's turn in a round lands nothing: it ends.
 async function cmdLand(args) {
   const place = placeOf(args, "land"), { root, record } = place;
   const name = args.role ?? misused("land", "--role <role> is required"), { profile, seat } = parseRole(name) ?? {}, turn = record.turns[name];
   const role = roleNamed(profile) ?? misused("land", `--role names no role: ${name}`);
-  if (seat !== null && turn && !turn.branch) return endTurn(turn.round, name);
+  if (seat !== null && turn && !turn.branch) return seat === SECRETARY ? endTurn(turn.round) : misused("land", `--role names a member, whose turns its secretary sees to: ${name}`);
   const ctx = await contextOf(place);
   if (turn?.round) return landRound(ctx, role);
   const recorded = recordedTurnOf(root, record, name) ?? fail(`land: no turn of ${name} is recorded: rp next --apply records each role it wakes`);
@@ -2153,12 +2170,11 @@ async function landRound(ctx, role) {
   const { root, folder, pipelineBranch, tip, record, state: { config } } = ctx, open = record.round;
   const next = open?.role === role.name ? nextStep(open.folder, idsOf(config, role.profile)) : null;
   if (next?.action !== "land") fail(`land: no draft of ${role.name} is confirmed: run rp next, which plans what comes next`);
-  applyStep(open.folder, next);
   const round = readRound(open.folder), { commit, members, frontier: entry } = round;
   const finish = (landed, changed) => finishLanding(ctx, landed, { round: true, ...(bringsReview(changed) ? { reviewers: members } : {}) });
   if (open.landing && commitOf(root, open.landing) && isAncestor(root, open.landing, tip)) return finish(open.landing, changedFiles(root, folder, open.tip, open.landing));
 
-  requirePosted(open.folder, round, (reason) => fail(`land: ${reason}`));
+  requirePosted(open.folder, (reason) => fail(`land: ${reason}`));
   const artifact = artifactOf(role), draft = draftOf(role, next.draft, entry);
   // Of the files it writes, and of the threads with the folders their evidence goes in, those that differ since.
   const changedSinceOpen = (files, threads) => [...files, ...threads.flatMap((thread) => [thread, threadFolderOf(thread)])]
@@ -2672,7 +2688,7 @@ const COMMANDS = {
   check: { run: cmdCheck, usage: "check <pipeline folder> [--ref <commit>] [--json]", options: { "--ref": "value", "--json": "flag" } },
   pipelines: { run: cmdPipelines, usage: "pipelines <pipelines folder root> --base <artifact base branch> [--issue <ref>] [--json]", options: { "--base": "value", "--issue": "value", "--json": "flag" } },
   start: { run: cmdStart, usage: "start <pipeline folder> --branch <pipeline branch> --config <file | -> [--apply]", options: { "--branch": "value", "--config": "value", "--apply": "flag" } },
-  next: { run: cmdNext, usage: "next <pipeline folder> [--apply]", options: { "--apply": "flag" } },
+  next: { run: cmdNext, usage: "next <pipeline folder> [--apply] [--tool <tool>]", options: { "--apply": "flag", "--tool": "value" } },
   land: { run: cmdLand, usage: "land <pipeline folder> --role <role>", options: { "--role": "value" } },
   close: { run: cmdClose, usage: "close <pipeline folder> --branch <pipeline branch> [--apply]", options: { "--branch": "value", "--apply": "flag" } },
   ...COUNCIL_COMMANDS,
@@ -2690,7 +2706,7 @@ const GROUPS = Object.fromEntries(["council", "thread"].map((group) => [group, O
 
 export function parseArgs(command, argv) {
   const { options } = COMMANDS[command];
-  const args = { _: [], json: false, apply: false, open: false, step: null, ref: null, issue: null, base: null, role: null, about: null, body: null, thread: null, status: null, cites: null, file: null, branch: null, config: null, evidence: [] };
+  const args = { _: [], json: false, apply: false, open: false, all: false, tool: null, ref: null, issue: null, base: null, role: null, about: null, body: null, thread: null, status: null, cites: null, file: null, branch: null, config: null, evidence: [] };
   const used = new Set();
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];

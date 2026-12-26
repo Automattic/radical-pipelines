@@ -5,16 +5,19 @@
  * the `subagent` tool runs there; a finished child is woken again by
  * `sessionID`; a background run notifies its parent when it ends;
  * interrupting the child stops it and keeps its session, which its parent
- * lists among its children; a council's secretary and members, two of them
- * of one profile, each keep a session and a Git worktree of their own across
- * wakes, and a member's own subagent runs on the model the member names; and
+ * lists among its children; a council's secretary, and the members it seats
+ * as children of its own, two of them of one profile, each keep a session and
+ * a Git worktree of their own across wakes, and a member's own subagent runs
+ * on the model the member names; the plugin holds the result of a seat's
+ * `rp council wait` until there is something for it, and lets it go when the
+ * seat is interrupted; and
  * an automation created through Code Mode targets the session that created
  * it, is listed until deleted, and starts a turn there with its prompt.
  */
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCheck } from "../lib/check-runner.mjs";
@@ -29,6 +32,7 @@ import {
   waitForIdle,
 } from "../lib/api-client.mjs";
 import { nativeToolPrompt, turnRequest } from "../lib/stub-provider.mjs";
+import { openRound } from "../../../skills/radical-pipelines/scripts/council.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -99,17 +103,20 @@ export async function run(ctx) {
       for (const seat of council.seats) {
         const readNonce = nonce();
         seat.turns.push(readNonce);
-        await wake(council.orchestrator.id, seat, nativeToolPrompt("shell", { command: `pwd && cat "$(git rev-parse --git-path rp/${seat.profile}.md)"` }, readNonce));
+        await wake(seat.parentID, seat, nativeToolPrompt("shell", { command: `pwd && cat "$(git rev-parse --git-path rp/${seat.profile}.md)"` }, readNonce));
         const read = await pollToolResult(server, seat.id, readNonce, { label: `${seat.title}'s assignment` });
         assert.equal(read.text?.trim(), `${seat.directory}\n${seat.title}'s assignment`);
       }
     for (const seat of council.seats) {
-      const calls = (await getMessages(server, seat.id, { order: "asc" })).flatMap((message) => message.content ?? []).filter((part) => part.type === "tool");
+      const calls = (await getMessages(server, seat.id, { order: "asc" })).flatMap((message) => message.content ?? []).filter((part) => part.type === "tool" && part.name !== "subagent");
       assert.deepEqual(calls.map((part) => part.id), seat.turns.map((turn) => `call_${turn}`), `${seat.title}'s session holds its own two turns alone`);
       assert.equal((await getSession(server, seat.id)).location?.directory, seat.directory, "the seat survives a wake");
     }
-    const listed = (await childrenOf(council.orchestrator.id)).map((session) => [session.title, session.id]);
-    assert.deepEqual(Object.fromEntries(listed), Object.fromEntries(council.seats.map((seat) => [seat.title, seat.id])), "the orchestrator finds each seat by its title");
+    const [secretary, ...members] = council.seats;
+    for (const [parentID, seats] of [[council.orchestrator.id, [secretary]], [secretary.id, members]]) {
+      const listed = (await childrenOf(parentID)).map((session) => [session.title, session.id]);
+      assert.deepEqual(Object.fromEntries(listed), Object.fromEntries(seats.map((seat) => [seat.title, seat.id])), "each finds the seats it starts by their titles");
+    }
   });
 
   await runCheck(results, "a member's own subagent runs in the member's worktree on the model the member names", async () => {
@@ -118,7 +125,7 @@ export async function run(ctx) {
     const launchNonce = nonce();
     const task = nativeToolPrompt("shell", { command: "pwd" }, helperNonce);
     const launch = nativeToolPrompt("subagent", { agent: "general", description: "helper", model: HELPER_MODEL, prompt: task }, launchNonce);
-    await wake(council.orchestrator.id, member, launch);
+    await wake(member.parentID, member, launch);
     const launched = await pollToolResult(server, member.id, launchNonce, { label: "the member's subagent call" });
     assert.equal(launched.error, undefined, `the member's subagent failed: ${launched.error?.message}`);
 
@@ -129,6 +136,44 @@ export async function run(ctx) {
     // What the provider was asked for, not what the session says of itself.
     const modelOf = (text) => `stub/${turnRequest(stub.chatRequests(), text)?.model}`;
     assert.deepEqual({ member: modelOf(launch), helper: modelOf(task) }, { member: MODEL, helper: HELPER_MODEL });
+  });
+
+  await runCheck(results, "a seat's wait holds its turn until there is something for it, and an interruption ends it with what comes left unread", async () => {
+    const [secretary, a, b] = council.seats;
+    const folder = join(sandboxDir, "council-round");
+    openRound(folder, { role: "spec-producer", pipeline: join(sandboxDir, "pipeline"), commit: "1".repeat(40), members: ["a", "b"], frontier: {}, guardrails: [] });
+    const rp = join(REPO_ROOT, "skills/radical-pipelines/scripts/rp.mjs");
+    const say = (verb, id, message) => execFileSync("node", [rp, "council", verb, folder, "--role", `spec-producer-${id}`, ...(message ? ["--body", "-"] : [])], { encoding: "utf8", input: message ?? "" });
+    const holds = (id) => existsSync(join(folder, "waits", `${id}.json`)) && existsSync(join(folder, "waits", JSON.parse(readFileSync(join(folder, "waits", `${id}.json`), "utf8")).token));
+    const until = async (condition, label) => {
+      for (let i = 0; !condition(); i++) {
+        assert.ok(i < 300, `timed out: ${label}`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+    const start = async (seat, id) => {
+      const waitNonce = nonce();
+      const prompt = nativeToolPrompt("shell", { command: `node '${rp}' council wait '${folder}' --role spec-producer-${id}` }, waitNonce);
+      await waitForIdle(server, seat.parentID);
+      const result = await driveToolCall(server, seat.parentID, "subagent", { agent: seat.agent, description: seat.title, sessionID: seat.id, model: MODEL, background: true, prompt });
+      assert.equal(result.error, undefined, `subagent failed: ${result.error?.message}`);
+      return waitNonce;
+    };
+
+    say("post", "a", "Position of a.\n");
+    say("post", "b", "Position of b.\n");
+    const interrupted = await start(a, "a");
+    await until(() => holds("a"), "the plugin holds the member's wait");
+    await request(server, "POST", `/api/session/${a.id}/interrupt`);
+    await until(() => !holds("a"), "the interruption ends the member's wait");
+    assert.ok(interrupted);
+
+    const waiting = await start(secretary, "secretary");
+    await until(() => holds("secretary"), "the plugin holds the secretary's wait");
+    say("wait", "b");
+    const step = await pollToolResult(server, secretary.id, waiting, { label: "the secretary's step" });
+    assert.match(step.text, /^Your step: Merge/);
+    assert.match(step.text, /Position of a\.[^]*Position of b\./);
   });
 
   await runCheck(results, "an interval automation created through Code Mode targets the orchestrator, is listed, and deleting it removes it", async () => {
@@ -176,12 +221,12 @@ export async function run(ctx) {
 
   /**
    * Seat a council in a new Git repository: a secretary in the pipeline's
-   * worktree and two members of one profile, each in a detached worktree of
+   * worktree and, as its children, two members of one profile, each in a detached worktree of
    * its own, every worktree holding its seat's assignment in its private Git
    * directory.
    *
    * @param {string} repository The path to create the repository at.
-   * @returns {Promise<{ orchestrator: object, seats: Array<{ id: string, agent: string, profile: string, title: string, directory: string, turns: string[] }> }>}
+   * @returns {Promise<{ orchestrator: object, seats: Array<{ id: string, parentID: string, agent: string, profile: string, title: string, directory: string, turns: string[] }> }>}
    *   `turns` is for the nonces of the turns a check drives in the seat.
    */
   async function seatCouncil(repository) {
@@ -203,7 +248,8 @@ export async function run(ctx) {
       mkdirSync(dirname(assignment));
       writeFileSync(assignment, `${title}'s assignment\n`);
       const agent = `radical-pipelines/${profile}`;
-      seats.push({ id: await seatChild(orchestrator.id, { agent, title, directory }), agent, profile, title, directory, turns: [] });
+      const parentID = seats[0]?.id ?? orchestrator.id;
+      seats.push({ id: await seatChild(parentID, { agent, title, directory }), parentID, agent, profile, title, directory, turns: [] });
     }
     return { orchestrator, seats };
   }

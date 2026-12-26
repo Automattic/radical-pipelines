@@ -73,14 +73,14 @@ describe("setup", () => {
     assert.ok(block.text.includes(`Skill: radical-pipelines\nBase directory: ${dirname(skill.path)}\n\n${skill.content}`));
   });
 
-  test("setup resolves to a cleanup that disposes the location's hook once", async () => {
+  test("setup resolves to a cleanup that disposes each of the location's hooks once", async () => {
     const fake = createFakeCtx();
     const cleanup = await setup(fake.ctx, isolatedDeps({ env: {} }));
     assert.equal(typeof cleanup, "function", "the plugin API expects setup to resolve to its cleanup");
 
     await cleanup();
     await cleanup();
-    assert.equal(fake.hookDisposals, 1);
+    assert.equal(fake.hookDisposals, 2);
   });
 
   test("a hook registration that throws leaves setup and its cleanup working", async () => {

@@ -1,17 +1,19 @@
 # `rp`
 
-`rp` computes a pipeline's state from its files and names the frontier, discovers pipelines, starts each run — the pipeline branch, its worktree, and the pipeline configuration — plans and applies each step of the loop — its branches and worktrees, the step of a council's round, and each woken role's assignment — lands each turn, certifying what it landed, and removes the worktrees of a closed pipeline. A role writes its threads and checks its own files with it, and the seats of a council of several members answer each other with it. It needs Node and Git 2.38 or later (for `git merge-tree --write-tree`), nothing else. The path argument selects the repository and worktree, whatever the process directory, against which every relative path resolves. [State](../reference/run/state.md) is the specification; this file is the exact grammar, but for the council folder, whose files and rules are in the header of `council.mjs`.
+`rp` computes a pipeline's state from its files and names the frontier, discovers pipelines, starts each run — the pipeline branch, its worktree, and the pipeline configuration — plans and applies each step of the loop — its branches and worktrees, a council's round, and the assignment of each woken role and of each member a secretary starts — lands each turn, certifying what it landed, and removes the worktrees of a closed pipeline. A role writes its threads and checks its own files with it, and the seats of a council of several members talk with it. It needs Node and Git 2.38 or later (for `git merge-tree --write-tree`), nothing else. The path argument selects the repository and worktree, whatever the process directory, against which every relative path resolves. [State](../reference/run/state.md) is the specification; this file is the exact grammar, but for the council folder, whose files and rules are in the header of `council.mjs`.
 
 ```text
 node rp.mjs check <pipeline folder> [--ref <commit>] [--json]
 node rp.mjs pipelines <pipelines folder root> --base <artifact base branch> [--issue <ref>] [--json]
 node rp.mjs start <pipeline folder> --branch <pipeline branch> --config <file | -> [--apply]
-node rp.mjs next <pipeline folder> [--apply]
+node rp.mjs next <pipeline folder> [--apply] [--tool <tool>]
 node rp.mjs land <pipeline folder> --role <role>
 node rp.mjs close <pipeline folder> --branch <pipeline branch> [--apply]
-node rp.mjs council post <council folder> --role <seat> --step <n> --body <file | -> [--open]
-node rp.mjs council confirm <council folder> --role <seat> --step <n>
-node rp.mjs council redraft <council folder> --role <seat> --step <n>
+node rp.mjs council post <council folder> --role <seat> --body <file | -> [--open]
+node rp.mjs council read <council folder> --role <seat> [--all]
+node rp.mjs council wait <council folder> --role <seat>
+node rp.mjs council confirm <council folder> --role <seat>
+node rp.mjs council redraft <council folder> --role <seat>
 node rp.mjs thread open <pipeline folder> --role <role> --about <spec | design-doc | implementation> --body <file | -> [--evidence <file | folder>]...
 node rp.mjs thread reply <pipeline folder> --role <role> --thread <thread file> --body <file | -> [--evidence <file | folder>]...
 node rp.mjs thread close <pipeline folder> --role <role> --thread <thread file> --status <approved | resolved | withdrawn> [--body <file | ->] [--evidence <file | folder>]...
@@ -278,12 +280,12 @@ move-branch <branch> <commit | review-head>
 create-worktree <role> <branch | commit | review-head> <path>
 move-worktree <role> <commit | review-head> <path>
 wake <role> profile <profile>
-wake <role> member <member id>
 wake <role> model <model name>
 wake <role> phase <phase>
 wake <role> worktree <path>
 wake <role> assignment <path>
 wake <role> resource <name>
+member <role> <profile | member | model | subagent-model | phase | worktree | assignment | resource> <value>
 hook <hook> <role>[ <path>]
 hook phase-started <phase>
 ```
@@ -301,19 +303,20 @@ hook phase-started <phase>
 | `move-worktree` | A member's worktree that applying returns to a commit, discarding what the member left there |
 | `create-branch`, `move-branch`, `delete-branch` | A branch applying creates, moves, or deletes, and where it leaves it: a commit, or `review-head`, the review head built from the tip (§ The review branch) |
 | `remove-council` | The folder of the pipeline's council folders |
-| `wake` | A role to wake, one line per fact: its profile; its member id, for a member of a council of several; its model name, when `config.json` gives it one; its phase; its worktree; the assignment applying writes for it; and each resource its assignment carries |
+| `wake` | A role to wake, one line per fact: its profile; its model name, when `config.json` gives it one; its phase; its worktree; the assignment applying writes for it; and each resource its assignment carries |
+| `member` | A member the council's secretary starts, with the same facts, its member id, and its subagent model name, when `config.json` gives it one |
 | `hook` | A lifecycle hook the step fires: a branch's with what the branch is for, a worktree's with what the worktree is for and its path, a spawning or landing one's with its role, `phase-started` with its phase. No hook line holds a branch's name |
 
 No plan removes a worktree, but for a member's, that holds a file Git does not ignore that its branch lacks, modified or untracked: such a worktree stops the command while it plans, before any hook fires, with `rp: <command>: worktrees to remove hold files their branches lack: commit or delete them, then plan again:` and a line `<path>: <files>` for each.
 
-The lines come in the order the orchestrator acts on them. A plan that names a turn to land holds only the frontier and that `land`, and one that names a stalled council only the frontier and that `stalled`. Any other plan lists the frontier; the files to fix and to repair; the `before-creating-worktree` hooks; the actions; the matching `after-` hooks and each `phase-started`; and each role to wake between `before-spawning-agent` and `after-spawning-agent`, which fire only when the orchestrator spawns the role. `before-landing-review` and `after-landing-review` fire around the landing of `reviewer`: they surround its `land` line, or follow the `reviewer` a plan wakes. A seat's turn has no landing hooks.
+The lines come in the order the orchestrator acts on them. A plan that names a turn to land holds only the frontier and that `land`, and one that names a stalled council only the frontier and that `stalled`. Any other plan lists the frontier; the files to fix and to repair; the `before-creating-worktree` hooks; the actions; the matching `after-` hooks and each `phase-started`; and each role to wake between `before-spawning-agent` and `after-spawning-agent`, which fire only when the role is spawned. A secretary's surround its members' lines and hooks too. `before-landing-review` and `after-landing-review` fire around the landing of `reviewer`: they surround its `land` line, or follow the `reviewer` a plan wakes. A secretary's turn has no landing hooks.
 
 1. **Unlanded commits.** The review branch's **unlanded commits** are the ones landing has not brought onto the tip: each commit `git cherry <tip> <review branch>` marks `+`, other than a review base or a review head, and each merge commit the tip does not reach. When it holds some, whatever the frontier, `next` computes its landing (§ `land`) from commits alone; when the turn record holds no turn on that branch (§ `land`), it stops:
    - When the landing would bring no malformed file, the plan names the turn to land.
    - Otherwise the review is **under repair**: on any frontier but `escalate`, the turn's role is woken in its worktree as it stands, its branch not moved, with each such file's line among its malformed files, and the plan names each line with `repair`. The reviewer is dispatched for nothing else.
 
    A review branch that holds unlanded commits is never moved back or rebuilt.
-2. **The open round.** While a round is open (§ Rounds), its next step is the plan, whatever the frontier. A `malformed` frontier alone comes first, and the round goes on after it.
+2. **The open round.** While a round is open (§ Rounds), its secretary to wake, its council's confirmed draft to land, or its stall is the plan, whatever the frontier. A `malformed` frontier alone comes first, and the round goes on after it.
 3. **Frontier lines.** Otherwise, each frontier line:
 
    | Frontier line | Plan |
@@ -325,17 +328,17 @@ The lines come in the order the orchestrator acts on them. A plan that names a t
 
    Where the role has a council of several members, a `produce`, `respond`, or `review` line opens a round, and a `malformed` one wakes the council's secretary alone, on a **Repair** turn that belongs to no round. Of two secretaries that would sit in the pipeline worktree, the lower phase's is woken.
 4. **Seats.** `spec-producer`, `design-doc-producer`, `implementer`, and a producer council's secretary sit in the pipeline worktree, on the pipeline branch. `reviewer` and its council's secretary sit in the worktree that has the **review branch**, `<pipeline branch>-review`, checked out; when none has, the plan creates one at `<worktree folder root>/<review branch>`. The review branch is created at the review head built from the tip (§ The review branch), or moved to it unless it is at a review head that already holds what building it would give: each of the review head and its review base holding the tree building gives, the review base on the current merge-base. A member of a council of several sits in a worktree of its own, on no branch, at the round's commit: `<worktree folder root>/<pipeline branch>-<spec | design-doc | review>-<member id>`. A worktree that exists is not created and a branch at its target is not moved, so while the tip stays, a plan printed after the plan was applied names nothing to create or move.
-5. **Woken roles.** Each is named with its profile, `secretary` for a secretary; its member id, for a member of a council of several; its model name as `config.json` gives it; its phase; its worktree; its assignment, `rp/<profile>.md` in the worktree's private git directory; and the names of the resources its assignment carries: those whose `profiles` hold its profile, none on a reviewer's repair turn or for a secretary.
+5. **Woken roles.** A round wakes its secretary, who starts the members. Each is named with its profile, `secretary` for a secretary; its member id, for a member of a council of several; its model name as `config.json` gives it; its phase; its worktree; its assignment, `rp/<profile>.md` in the worktree's private git directory; and the names of the resources its assignment carries: those whose `profiles` hold its profile, none on a reviewer's repair turn or for a secretary.
 6. **`phase-started`** is named for each phase of the woken roles that the last applied step woke no role of.
 
 ### Applying
 
-With `--apply`, `next` prints the plan and, unless it names a turn to land or a stalled council, carries it out in this order:
+`--tool` names the agentic coding tool whose file in `../tools/` a secretary's assignment copies the mechanics from; applying needs it while a council of several members takes its turn. With `--apply`, `next` prints the plan and, unless it names a turn to land or a stalled council, carries it out in this order:
 
 1. It creates or moves the review branch, building its review head first. A branch a worktree has checked out moves with `git reset --keep` there, which stops on local changes it would overwrite.
 2. It creates each worktree, and returns each member's to the round's commit with `git checkout --force --detach` and `git clean -ffd`, which keep the files Git ignores.
-3. It opens the round, or its next step (§ Rounds).
-4. It writes each woken role's assignment (§ Assignments), its turn commit the tip of its worktree or, in a round, the round's commit, and then the turn record.
+3. It opens the round, when the plan does (§ Rounds).
+4. It writes the assignment of each woken role and each member (§ Assignments), its turn commit the tip of its worktree or, in a round, the round's commit, and then the turn record.
 
 It changes no other ref or worktree, leaves the pipeline branch where it is, changes no file in the pipeline worktree's tree, and starts, messages, or stops no role. A failed action stops it with `rp: next --apply: <action>: <reason>`; the actions before it stay done, and applying again, once the cause is repaired, plans and applies only what remains. An assignment written again for an unchanged turn is byte-identical.
 
@@ -343,21 +346,21 @@ A member's worktree is created only where nothing is: anything at its path stops
 
 ### Rounds
 
-The turn of a council of several members is a **round** (`../reference/run/state.md` § Councils), kept in its **council folder**, `<worktree folder root>/.council/<pipeline branch>/<council's role>/<n>/`, `<n>` counting the council's rounds from 1. The header of `council.mjs` is the grammar of that folder and the rules of a round's steps.
+The turn of a council of several members is a **round** (`../reference/run/state.md` § Councils), kept in its **council folder**, `<worktree folder root>/.council/<pipeline branch>/<council's role>/<n>/`, `<n>` counting the council's rounds from 1. The header of `council.mjs` is the grammar of that folder and the rules of the conversation.
 
-- **Opening** a round places all its seats, its secretary's included, and writes `round.json` with the round's **commit**, the pipeline tip or in a review the review head; the members; and the frontier line it answers. The turn record then names the folder: that alone makes the round open. Every assignment of the round is written from the pipeline at the tip it opened on, so an input that arrives later is in none of them, and under `config.json` as it stands, but for a check already answered for (§ Checks that run once).
-- **A step** wakes each of its seats that has not answered it. Applying it writes `thread.md` whole, from the answers of the finished steps. Neither a Respond step nor `land` goes on when the posted copy of the draft is gone or no longer gives its digest (§ `council`): both stop. The way on is to remove the round's council folder and run `next`: it costs the round, its positions included, and the council holds it again.
+- **Opening** a round places all its seats, its secretary's included, and writes `round.json` with the round's **commit**, the pipeline tip or in a review the review head; the members; and the frontier line it answers. The turn record then names the folder: that alone makes the round open. Every assignment of the round is written from the pipeline at the tip it opened on, so an input that arrives later is in none of them, and under `config.json` as it stands, but for the guardrails that run once (§ Checks that run once).
+- **Under way**, every plan wakes the round's secretary, and names its members for it to start. Neither `council confirm` nor `land` goes on when the posted copy of the draft is gone or no longer gives its digest (§ `council`): both stop. The way on is to remove the round's council folder and run `next`: it costs the round, its positions included, and the council holds it again.
 - **Over.** A round is over when its council folder is missing, or when the configured members, in order, are no longer its own; the plan then opens another from the frontier. `land` and `start` end one too.
-- **Stalled.** `stalled <council's role> <council folder>: <reason>` gives as its reason `<seat> ended three turns without answering`, or `eight drafts without agreement`, once the first Respond step on the eighth draft does not confirm it. `start --apply` continues it: the seat is asked again, or the round is over.
+- **Stalled.** `stalled <council's role> <council folder>: <reason>` gives as its reason `the secretary ended three turns with nothing new in the thread`, or `eight drafts without agreement`, once every member has answered the eighth draft and one of them does not confirm it. `start --apply` continues it: the secretary is woken again, or, after eight drafts, the round is over.
 
 ### Checks that run once
 
-In a council of several members, the first member runs each guardrail marked `once` whose `profiles` hold the council's, and the others read its record. A record is the folder `checks/<n>/` in the council folder, made when a step assigns the check: `check.json`, which `rp` writes, and `outcome.md`, which the member writes last, its first line `passed`, `failed`, or, for a check its environment kept from running or cut off, `blocked`. `rp` reads that line and nothing else.
+In a council of several members, the first member runs each guardrail marked `once` whose `profiles` hold the council's, and the others read its record. A record is the folder `checks/<n>/` in the council folder, made when the check is assigned: `check.json`, which `rp` writes, and `outcome.md`, which the member writes last, its first line `passed`, `failed`, or, for a check its environment kept from running or cut off, `blocked`. `rp` reads that line and nothing else.
 
-- **When.** In a review, in the Position step: `council post` refuses the first member's position until every record of that step has an outcome. In a spec or design doc council, in the first Respond step on a draft that holds files and was posted without `--open`: `council confirm` refuses the first member until every record of that step says `passed`.
+- **When.** In a review, when the round opens: `council post` refuses the first member's position until every record has an outcome. In a spec or design doc council, on each draft that holds files and was posted without `--open`: `council confirm` refuses the first member until every record of that draft says `passed`.
 - **On what.** In a review, the review head; in a spec or design doc council, the round's commit with the draft's `files/`.
-- **Not again.** A record that says `passed` stands, in any round of the council, for the same guardrail with the same text on the same files: the same paths, contents, and modes. With no such record, a step that assigns the check makes a new one, or keeps the round's own that has no outcome yet. The files of two review heads are the same when they differ in the reviewer's own threads alone.
-- **One text a round.** Once the first member has answered for a check, its guardrail keeps that text for the rest of the round: when `config.json` comes to give the first member another, later drafts are checked by the record's, and every member's assignment carries it as the record holds it.
+- **Not again.** A record that says `passed` stands, in any round of the council, for the same guardrail with the same text on the same files: the same paths, contents, and modes. With no such record, assigning the check makes a new one, or keeps the round's own that has no outcome yet. The files of two review heads are the same when they differ in the reviewer's own threads alone.
+- **One text a round.** A guardrail that runs once keeps for the whole round the text the first member was given when it opened. When `config.json` comes to give another, every member's assignment carries the round's.
 
 A council of one member, and the implementer, carry a guardrail marked `once` as any other.
 
@@ -382,7 +385,7 @@ The turn record is `rp-turns/<pipeline branch>.json` in the repository's common 
 
 Every commit is a full hash. `start` creates the record, applying writes it, landing adds to `reported`, and `close` removes it: while it exists, the pipeline is this machine's. A turn record that names another pipeline folder stops every command that reads it.
 
-Everything `check` stops on, a detached pipeline worktree, a turn record that cannot be read or is malformed, a council folder that is malformed or lacks an answer of a finished step, a `base-branch` that does not resolve, an unreadable or malformed template, and a git failure stop `next`.
+Everything `check` stops on, a detached pipeline worktree, a turn record that cannot be read or is malformed, a council folder that is malformed, a `base-branch` that does not resolve, an unreadable or malformed template, and a git failure stop `next`.
 
 ## `land`
 
@@ -390,7 +393,7 @@ Everything `check` stops on, a detached pipeline worktree, a turn record that ca
 node rp.mjs land <pipeline folder> --role <role>
 ```
 
-`<pipeline folder>` is in the pipeline worktree, as for `next`. For a seat whose turn a round's step woke, `land` records that the turn ended, and prints nothing: a turn that ended without an answer counts towards a stalled council, once however many times it is landed. For any other `<role>`, a secretary's Repair included, it lands the turn the turn record holds:
+`<pipeline folder>` is in the pipeline worktree, as for `next`. For the secretary of an open round, `land` records that its turn ended, and prints nothing: a turn that ended with nothing new in the thread counts towards a stalled council, once however many times it is landed. A member's name is a wrong use. For any other `<role>`, a secretary's Repair included, it lands the turn the turn record holds:
 
 1. **Verify.** The turn record holds the role's turn, and its branch exists and holds the turn commit; otherwise `land` stops, naming the role's worktree when the record holds its turn. The role of a council of several members lands only a draft its members confirmed, which `land` publishes first (§ Publication).
 2. **Bring.** From commits alone. The review branch's unlanded commits (§ Plan) after its review head are picked onto the tip one by one, keeping their authors and messages, and none of the commits that built the review head. A role in the pipeline worktree has its commits on the tip already. A conflict, or a merge commit among the review branch's unlanded commits, stops `land`.
@@ -417,19 +420,24 @@ With `--apply`, it removes the worktrees with `git worktree remove`, stopping on
 ## `council`
 
 ```text
-node rp.mjs council post <council folder> --role <seat> --step <n> --body <file | -> [--open]
-node rp.mjs council confirm <council folder> --role <seat> --step <n>
-node rp.mjs council redraft <council folder> --role <seat> --step <n>
+node rp.mjs council post <council folder> --role <seat> --body <file | -> [--open]
+node rp.mjs council read <council folder> --role <seat> [--all]
+node rp.mjs council wait <council folder> --role <seat>
+node rp.mjs council confirm <council folder> --role <seat>
+node rp.mjs council redraft <council folder> --role <seat>
 ```
 
-`council` records the one answer of a seat to the current step of the open round whose folder is `<council folder>`, and prints `step <n> answered: end your turn`. After a member's message in a step that cannot confirm the draft, it says before `end your turn` that the message asks for discussion, and `redraft` for the next draft. The seat's assignment states the command with its folder, role, and step.
+`council` is the conversation of the open round whose folder is `<council folder>`. The seat's assignment states each command with its folder and role.
 
-- `post` answers with a message: the bytes of the file `--body` names, or of standard input for `-`. The secretary's also freezes the draft: it copies `draft/` and `map.md`, following links, to `drafts/<n>/`, which the members read and `land` publishes, and records a digest of the copy: every path, content, and mode.
+- `post` adds a message to the thread: the bytes of the file `--body` names, or of standard input for `-`. The secretary's also freezes the draft: it copies `draft/` and `map.md`, following links, into `drafts/`, which the members read and `land` publishes, and records a digest of the copy: every path, content, and mode.
 - `--open` is the secretary's, for a draft that still holds an open block. A draft posted without it is refused when it cannot be published (§ Publication): `post` builds the publication as `land` would, moving no branch.
-- `confirm` is a member's, in the first Respond step on a draft posted without `--open`: the draft is published as it is once every member has confirmed it. It is refused when the copy the members read is no longer as posted, saying the way on (§ Rounds) for the member to report, and in a spec or design doc council, for the first member, while a check of that step has not passed (§ Checks that run once).
-- `redraft` is a member's, in any other Respond step: the thread holds every change it wants, and it asks for the next draft.
+- `read` prints the entries the seat may read and has not been given; with `--all`, the path of every one it may read. A member may not read what another wrote about the last draft until every member has finished its review of it, nor another's position before the first draft.
+- `wait` says that the seat has nothing to do. It finishes a member's position or its review of a draft.
+- `confirm` and `redraft` are a member's answers to the draft, and then wait as `wait` does. The draft is published as it is once every member's answer confirms it. An answer stands until its member, or any other, writes a message that its member had not read when it gave it.
 
-A command is refused, writing nothing and saying what to do instead, when its step is over or not open yet, when a draft is posted without `--open` after its round is over, when the seat has no turn in it, when a member uses `--open` or the secretary `confirm` or `redraft`, when `confirm` or `redraft` does not fit the step, or when the message is empty. A second answer to a step is refused too, saying what the first one does.
+`wait`, `confirm`, and `redraft` print what there is for the seat: what it has not read; for a member, that the others wait for its answer, or that the round is over; for the secretary, the draft that is due, with the messages it is written from, how the members are when nothing has come for 15 minutes, or that the round is over. While there is nothing, they print a line that ends in a mark. The plugin's hook, which runs after each shell command, finds the mark and holds the command's result until there is something. A seat that sees that line has no hook, and the line says to report it.
+
+A command is refused, writing nothing and saying what to do instead: to a name with no seat in the round; when `--open` is a member's, or `confirm` or `redraft` the secretary's; a member's `post`, `confirm`, or `redraft` while the thread holds a message it has not read, or while the secretary writes; a member's tenth message on one draft; an empty message; `confirm` or `redraft` before the first draft; `confirm` on a draft with open blocks, on one whose copy is no longer as posted, saying the way on (§ Rounds) for the member to report, or, in a spec or design doc council, by the first member while a check of the draft has not passed (§ Checks that run once); `redraft` on a draft without open blocks nobody wrote about; and the secretary's `post` while no draft is due.
 
 ### Publication
 
@@ -488,7 +496,7 @@ node rp.mjs validate <pipeline folder> --role <role> [--file <path>]
 
 ## Assignments
 
-`next --apply` writes the assignment of each role it wakes, from `config.json`, whichever worktree the role sits in. A seat of a council of several members gets its council's role's turn.
+`next --apply` writes the assignment of each role it wakes, and of each member a secretary it wakes starts, from `config.json`, whichever worktree the role sits in. A seat of a council of several members gets its council's role's turn.
 
 1. **Turn.** The frontier line that wakes the role gives its turn:
 

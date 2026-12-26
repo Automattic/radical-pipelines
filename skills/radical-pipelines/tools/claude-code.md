@@ -8,7 +8,7 @@ Call `Agent` with `subagent_type` set to the plugin's `<profile>` agent, `name` 
 
 ## Seating
 
-A role starts in your current shell directory. Before every spawn or message, `cd` into the role's worktree; send; then `cd` back. Seat roles only this way: `EnterWorktree` and `ExitWorktree` move your whole session, and `isolation: worktree` creates a new worktree. The **Worktree folder root** must be inside the repository; `.worktrees/` qualifies.
+A role starts in your current shell directory. Before every spawn or message, `cd` into the role's worktree; send; then `cd` back. Seat your roles only this way: `EnterWorktree` and `ExitWorktree` move your whole session, and `isolation: worktree` creates a new worktree. The **Worktree folder root** must be inside the repository; `.worktrees/` qualifies.
 
 ## Resume
 
@@ -34,7 +34,3 @@ Stop a running role with `TaskStop` and its agent ID; its transcript stays. A fi
 ## Models
 
 Pass as `model` the alias (`opus`, `sonnet`, `haiku`, `fable`) the model name the plan names resolves to: the alias `.rp.md` maps the name to for Claude Code, else the name itself. A role passes its subagents an alias too: a subagent model whose name resolves to none cannot be given.
-
-## Unverified
-
-The seating procedure is verified for teammates, not for background subagents: whether `SendMessage` resumes a finished subagent in the sender's current directory or in its first one, and whether a background subagent keeps the `Agent` tool to delegate. Finding a role by its transcript comes from Claude Code's documentation and is unverified too.

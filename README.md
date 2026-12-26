@@ -66,7 +66,7 @@ A project may give the spec, the design doc, and the review a council of several
 
 1. Each member works out the whole result alone.
 2. A secretary, a session with a model of its own, merges the positions into one draft and marks where they differ.
-3. The members answer the draft in steps, and nobody sees an answer until all are in. The secretary revises the draft with what they agree.
+3. Each member reviews the draft alone. Once all have finished, they talk it over freely, and the secretary revises the draft with what they agree.
 4. When every member confirms the draft, `rp` publishes it as it is. To the rest of the pipeline the council is one role: it speaks in each thread with one voice.
 
 An observation is set aside only by another observation. Where that leaves a spec or a design doc open, the view more than half of the members hold goes in. A review is not voted: it approves only when every member would merge the change. A change that wakes the role again wakes the same council.
@@ -80,7 +80,7 @@ Before you configure a council of several members, consider:
 - **They work unattended**, with full execution, each in its own worktree. Give them only the environments and accounts you would give any role.
 - **Each may start its own environment.** Members run at the same time, so a resource that only one can use at a time, such as a port or a database, needs a way to share it, stated in the resource's text.
 - **They are asked not to read each other's positions early**, and nothing stops one that does.
-- **They cost a session each**, one more for the secretary, and the wait for the slowest member of every step.
+- **They cost a session each**, one more for the secretary, and the wait for the slowest member before each draft and before its discussion.
 
 ### What the owner is asked
 
@@ -118,7 +118,7 @@ Every metric is read from a pipeline's tree and its history. Human intervention 
 
 # Project Usage
 
-The repository ships a Claude Code plugin, an opencode plugin, and a standalone [agent skill](https://agentskills.io). All three capture the same methodology so a compatible agent can run a task through the pipeline. The two plugins install per tool — see [Claude Code plugin install](#claude-code-plugin-install) and [opencode plugin install](#opencode-plugin-install).
+The repository ships a Claude Code plugin and an opencode plugin, around one [agent skill](https://agentskills.io). Both capture the same methodology. They install per tool — see [Claude Code plugin install](#claude-code-plugin-install) and [opencode plugin install](#opencode-plugin-install).
 
 ## Claude Code plugin install
 
@@ -152,10 +152,11 @@ The plugin currently bundles:
 
 - the `radical-pipelines` skill, a real directory at `skills/radical-pipelines/`.
 - the five agent profiles in the root `agents/` directory, each registered as an agent type.
+- the hook in the root `hooks/` directory that keeps a council's members and secretary waiting inside their turns. It runs after every shell command, and starts Node only for one that waits.
 
 Plugin skills are namespaced by the plugin name in Claude Code (not by the marketplace name). After installing, invoke the skill with `/radical-pipelines:radical-pipelines` or ask Claude Code to run Radical Pipelines.
 
-A long run outlives its context: when Claude Code compacts a session, it re-attaches the first 5,000 tokens of the skill, and the skill opens with the instruction for exactly that moment — treat the summary as unreliable, follow the skill again as at first sight, and resume a run under way without triage: recompute the state with `rp check`, find the roles still running, land each when it ends its turn, and only then plan the next step, waking each role that works alone as a new instance and resuming the sessions of each council of several members. No hook is needed.
+A long run outlives its context: when Claude Code compacts a session, it re-attaches the first 5,000 tokens of the skill, and the skill opens with the instruction for exactly that moment — treat the summary as unreliable, follow the skill again as at first sight, and resume a run under way without triage: recompute the state with `rp check`, find the roles still running, land each when it ends its turn, and only then plan the next step, waking each role that works alone as a new instance and resuming the secretary of a council of several members. No hook is needed for it.
 
 The orchestrator seats each role in its worktree by spawning it from that directory, so the **Worktree folder root** must be inside the repository; `.worktrees/` qualifies. Models in the **Models** convention are Claude Code aliases (`opus`, `sonnet`, `haiku`, `fable`), or names `.rp.md` maps to one for Claude Code, which the orchestrator spawns roles on. A role whose subagent model is no alias runs its subagents on its own model. A role's permission prompt reaches you in the orchestrator's session.
 
@@ -165,14 +166,14 @@ The skill at `skills/radical-pipelines/` and the agent profiles in `agents/` are
 
 Radical Pipelines supports stable opencode v2.4 or newer (the `opencode` binary). Install it through opencode's global plugin configuration using its Git source.
 
-Add RP to the `plugins` array in your global `~/.config/opencode/opencode.json`, and set the experimental `subagent_depth` to at least 2, so the roles the orchestrator spawns can delegate to their own subagents. From opencode v2.6.0 that is the default, and you can leave it out:
+Add RP to the `plugins` array in your global `~/.config/opencode/opencode.json`, and set the experimental `subagent_depth` to at least 2, so the roles the orchestrator spawns can delegate to their own subagents. From opencode v2.6.0 that is the default, and you can leave it out. A council of several members needs 3, since its secretary starts the members:
 
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": ["github:Automattic/radical-pipelines"],
   "experimental": {
-    "subagent_depth": 2
+    "subagent_depth": 3
   }
 }
 ```
@@ -185,12 +186,13 @@ Then restart the opencode service:
 opencode service restart
 ```
 
-A single restart is enough — the plugin finishes its setup before opencode scans agents, so the skill and every agent are usable as soon as the service is back. Before its first run, the orchestrator checks that the plugin is loaded, `subagent_depth` is at least 2, set or by default, and automations are available, and stops with a pointer to this section when one is not.
+A single restart is enough — the plugin finishes its setup before opencode scans agents, so the skill and every agent are usable as soon as the service is back. Before its first run, the orchestrator checks that the plugin is loaded, `subagent_depth` is enough, set or by default, and automations are available, and stops with a pointer to this section when one is not.
 
 The orchestrator drives roles with opencode's own primitives: it creates each role as a child session, moves it to its worktree, starts and wakes it with the `subagent` tool, learns that it finished or failed from opencode's completion notice, and runs health ticks as automations. The plugin ships only what opencode lacks:
 
 - **Skill registration and re-supply.** The `radical-pipelines` skill is invokable, and a session that activated it gets it back after opencode's context compaction.
 - **Profile registration.** RP's five agent profiles register as the subagents `radical-pipelines/<profile>`.
+- **The wait of a council.** A hook keeps a council's members and secretary waiting inside their turns.
 
 A role's permission request reaches you in opencode's interface; answer it there. Models in the **Models** convention are `provider/model[#variant]` strings, names `.rp.md` maps to one for opencode, or names opencode's model search finds, such as `sonnet`. A role finds its subagent model by its name through that search, its own provider's first.
 

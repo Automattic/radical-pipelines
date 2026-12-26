@@ -46,8 +46,8 @@ A reviewer's templates also use `review-base`, and its later-turn template:
 
 `council-member.md` and `secretary.md` both use:
 
-- `step`: the number of the round's step; and `step-kind`, its kind (`../reference/run/state.md` § Councils).
-- `council-thread`: the council's thread; and `council-folder-arg`, the council folder as one shell word.
+- `seat`: the seat's role name.
+- `council-thread`: the folder of the council's thread; and `council-folder-arg`, the council folder as one shell word.
 - `earlier-rounds`: a list of the council folders of the council's earlier rounds.
 - `artifact`: in a Respond turn, the council's artifact as it stands, in the role's worktree; otherwise empty.
 - `respond`, `review`, `review-first`, `review-later`: flags, true for the turn of the council's role: a Respond turn, any turn of the reviewer, its first, and a later one.
@@ -57,20 +57,18 @@ A reviewer's templates also use `review-base`, and its later-turn template:
 - `other-members`: the ids of the other members, in the council's order, as one text.
 - `member-folder`: the member's own folder in the council folder.
 - `published-supporting-folder`: the supporting folder of the council's artifact, from the pipeline folder, without a final slash; empty in a review.
-- `draft`: the copy of the draft that the secretary's last post made; empty in a Position step.
-- `position`, `confirming`, `open-blocks`, `later-respond`: flags, one of them true: in a Position step; in the first Respond step on a draft posted without `--open`, the one that can confirm it; in the first on a draft posted with `--open`; and in every other Respond step.
 - `runner`: a flag, true for the member that runs the council's guardrails marked `once`.
-- `all-apply`: a list of the names of the profile's guardrails not marked `once`, in a Position step.
-- `once-run`: a list of the guardrails marked `once` that the member runs in this step, each `<guardrail> — <its folder>`.
-- `once-read`: a list, in the same form, of the other guardrails marked `once` that have a record in this step.
-- `once-later`: a list of the names of a spec or design doc council's guardrails marked `once`, in a step that gives them to nobody.
+- `all-apply`: a list of the names of the profile's guardrails not marked `once`.
+- `once-run`: in a review, a list of the guardrails marked `once` that the member runs, each `<guardrail> — <its folder>`.
+- `once-read`: a list, in the same form, of the review's other guardrails marked `once`.
+- `once-drafts`: a list of the names of a spec or design doc council's guardrails marked `once`, which come with each draft they apply to.
 
 `secretary.md` also uses `thread`, `diff`, and `threads`, as above, and:
 
-- `seat`: the secretary's role name, `<council's role>-secretary`.
-- `members`: a list of the council's members in order, each `<member id> — <its folder>`.
+- `members`: a list of the council's members in order, each a section headed by its id, with its instance name, profile, model, or `yours`, subagent model, when it has one, worktree, assignment, and folder.
+- `mechanics`: how the secretary starts, wakes, and stops a member: the sections Spawn, Resume, Find a role after a compaction, Turn end, and Stop of `../tools/<tool>.md`.
 - `council-folder`: the council folder, as written.
 - `draft`: the secretary's working draft; and `map`, the merge map.
 - `documents`: a list of the paths, from the pipeline folder, that the draft's `files/` may hold: the council's artifact and its supporting folder.
 
-Its Repair step is the one with `malformed-files`. A value that does not apply to the turn is empty.
+Its Repair turn is the one with `malformed-files`. A value that does not apply to the turn is empty.

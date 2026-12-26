@@ -4,13 +4,13 @@
 - Branch: {{branch}}
 - Turn commit: {{turn-commit}}
 
-## Step
+## Work
 
 {{#malformed-files}}
 Repair
 {{/malformed-files}}
 {{^malformed-files}}
-{{step-kind}}, step {{step}} of this round
+Hold a round
 {{/malformed-files}}
 
 ## Council
@@ -34,7 +34,6 @@ At these paths in {{pipeline-folder}}:
 {{^malformed-files}}
 - Pipeline folder: {{pipeline-folder}}
 - Intent: {{intent}}
-- Members: {{members}}
 - Council folder: {{council-folder}}
 - Thread: {{council-thread}}
 - Draft folder: {{draft}}
@@ -42,6 +41,24 @@ At these paths in {{pipeline-folder}}:
 {{#earlier-rounds}}
 - Earlier rounds of this council: {{earlier-rounds}}
 {{/earlier-rounds}}
+
+## Commands
+
+```
+{{rp}} council wait {{council-folder-arg}} --role {{seat}}
+{{rp}} council post {{council-folder-arg}} --role {{seat}} --body <file | -> [--open]
+{{rp}} council read {{council-folder-arg}} --role {{seat}} --all
+```
+
+## Members
+
+{{members}}
+
+## Members' sessions
+
+How you start, wake, and stop a member. The text calls a member a role, and its messages the ones your profile gives.
+
+{{mechanics}}
 
 {{^review}}
 ## Documents
@@ -69,12 +86,6 @@ The diff the members read this round is {{diff}}.
 {{/review-later}}
 
 {{/review}}
-## Post
-
-```
-{{rp}} council post {{council-folder-arg}} --role {{seat}} --step {{step}} --body <file | -> [--open]
-```
-
 {{/malformed-files}}
 ## Commit format
 

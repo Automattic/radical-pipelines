@@ -52,6 +52,8 @@ const REPLACEMENTS = (id) => [
   ['lane: role.lane ?? "", worktree', 'member: role.lane ?? "", worktree', 1],
   ["    ...facts, ...carried,\n", "    ...facts, ...carried, lane: facts.member,\n", 1],
   ["whose files are its artifact or candidate and the threads naming it", "whose files are its artifact and the threads naming it", 1],
+  // `next` takes the tool a council's secretary starts its members with.
+  ['usage: "next <pipeline folder> [--apply]"', 'usage: "next <pipeline folder> [--apply] [--tool <tool>]"', 1],
 ];
 // What a script writes by the names each version gives it: the reviewer's role, the placeholder of a member's id, and the
 // configuration of the one member of a council, under its id.
@@ -66,6 +68,7 @@ const renamed = (text, id) => [
   [/^(hook (?:before|after)-landing)-lane /gm, "$1-review "], [new RegExp(`^wake reviewer lane ${id}\\n`, "gm"), ""], [/`\{lane\}`/g, "`{member}`"], [/artifact or candidate and/g, "artifact and"],
   [new RegExp(`^  "reviews": \\[\\n    \\{\\n      "lane": "${id}",\\n([^]*?)\\n    \\}\\n  \\]`, "gm"), (_, review) => `  "review": {\n${review.replace(/^  /gm, "")}\n  }`],
   [new RegExp(`^      "lane": "${id}",\\n`, "gm"), ""], [/,\n      "lanes": \[\]/g, ""], [/(names no profile and no )lane( the run has: .*)/g, "$1member$2, secretary"],
+  [/^(usage: node rp\.mjs next <pipeline folder> \[--apply\])$/gm, "$1 [--tool <tool>]"],
 ].reduce((result, [pattern, replacement]) => result.replace(pattern, replacement), text);
 
 // --- a scripted pipeline --------------------------------------------------------
