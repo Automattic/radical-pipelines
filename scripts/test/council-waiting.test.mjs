@@ -65,7 +65,7 @@ async function until(condition) {
     await pause(25);
   }
 }
-const held = (stdout) => existsSync(join(folder, "waits", JSON.parse(stdout.match(/\[rp-council-wait (\{.*?\})\]/)[1]).token));
+const held = (stdout) => { const { seat, token } = JSON.parse(stdout.match(/\[rp-council-wait (\{.*?\})\]/)[1]); return existsSync(join(folder, "waits", seat, token)); };
 
 describe("the opencode plugin's hook", () => {
   const eventOf = (text, fields = {}) => ({ tool: "shell", sessionID: "ses_1", status: "completed", result: { content: [{ type: "text", text }] }, ...fields });

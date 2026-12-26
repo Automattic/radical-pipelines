@@ -473,13 +473,15 @@ describe("waiting", () => {
   // A member that waits while the other is at work.
   const held = async () => { const folder = round([...POSITIONS, DRAFT]); for (const id of ["a", "b"]) reads(folder, id, 5); return { folder, printed: await command("confirm", folder, "a") }; };
 
+  const waitsOf = (folder, id) => readdirSync(join(folder, "waits", id)).filter((name) => name.endsWith(".json")).map((name) => join(folder, "waits", id, name));
+
   it("holds the result until there is something for the seat, and puts it in place of the line", async () => {
     const { folder, printed } = await held(), result = hold(`before\n${printed}after`, fast);
     await new Promise((done) => setTimeout(done, 40));
     await command("post", folder, "b", { message: "An objection.\n" });
     await command("wait", folder, "b");
     assert.equal(await result, "before\nYou confirm the draft as it stands.\n\n=== Message 7, b ===\nAn objection.\n\nOnce you have read this, give --read 7 in each command, until another number comes.\nafter");
-    assert.deepEqual(readdirSync(join(folder, "waits")).filter((name) => !name.startsWith("b")), []);
+    assert.deepEqual(readdirSync(join(folder, "waits/a")), []);
   });
 
   it("gives the secretary its step, and how the members are when nothing comes for long", async () => {
@@ -501,19 +503,19 @@ describe("waiting", () => {
     assert.equal(await hold(printed, fast), null);
     stopped = true;
     assert.equal(await first, null);
-    assert.equal(existsSync(join(folder, "waits/a.json")), false);
+    assert.deepEqual(waitsOf(folder, "a"), []);
     const again = await command("wait", folder, "a"), second = hold(again, fast);
     await command("read", folder, "a");
     assert.equal(await second, null);
     assert.equal(await hold(again, fast), null);
     assert.equal(await hold(printed, fast), null);
-    const old = await command("wait", folder, "a"), path = join(folder, "waits/a.json"), wait = JSON.parse(readFileSync(path, "utf8"));
+    const old = await command("wait", folder, "a"), [path] = waitsOf(folder, "a"), wait = JSON.parse(readFileSync(path, "utf8"));
     writeFileSync(path, JSON.stringify({ ...wait, at: wait.at - 61e3 }));
     assert.equal(await hold(old, fast), null);
   });
 
   it("shows that it is held by the time of its file, which goes when nobody waits for the result any more", async () => {
-    const { folder, printed } = await held(), path = join(folder, "waits/a.json");
+    const { folder, printed } = await held(), [path] = waitsOf(folder, "a");
     let stopped = false;
     const result = hold(printed, { ...fast, gone: () => stopped });
     utimesSync(path, 1, 1);
@@ -522,6 +524,13 @@ describe("waiting", () => {
     stopped = true;
     await result;
     assert.equal(existsSync(path), false);
+  });
+
+  it("goes alone when nobody waits for its result: the seat's next wait, made at that moment, stays", async () => {
+    const { folder, printed } = await held();
+    const [path] = waitsOf(folder, "a"), next = join(dirname(path), "ff.json");
+    assert.equal(await hold(printed, { ...fast, gone: () => { writeFileSync(next, readFileSync(path)); return true; } }), null);
+    assert.deepEqual(waitsOf(folder, "a"), [next]);
   });
 
   it("is claimed by one hook, whose claim another call neither takes nor ends", async () => {

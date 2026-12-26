@@ -46,9 +46,9 @@
 //   thread/<n>.md         one entry. Its first line is `<seat's id> <kind>`, and a message follows. Its kind: a member's
 //                         `post`, a message; `wait`; `confirm`; or `redraft`; the secretary's `draft`, or `open` for one that
 //                         holds an open block, followed on that line by the digest (§ digestOf) of its copy in `drafts/`.
-//   waits/<id>.json       the last wait of the seat, while nothing has ended it: its `token`; `at`, its time; and `read`, the
-//                         number its command named. The hook that holds the wait touches it at every look.
-//   waits/<token>         made by the one hook that holds that wait.
+//   waits/<id>/<token>.json   a wait of the seat, while nothing has ended it: `at`, its time; and `read`, the number its
+//                         command named. The hook that holds the wait touches it at every look, and removes no other.
+//   waits/<id>/<token>    made by the one hook that holds that wait.
 //   members/<id>/         the member: its position, its evidence, its scratch.
 //   draft/                the secretary's working draft: `commit.md`, `files/`, `messages/`.
 //   map.md                the secretary's merge map.
@@ -251,7 +251,7 @@ const copyPath = (folder, n, digest) => join(folder, "drafts", `${n}-${digest.sl
 const checksIn = (folder) => join(folder, "checks"), assignedPath = (folder, name) => join(checksIn(folder), `${name}.json`);
 const roundPath = (folder) => join(folder, "round.json");
 const entryPath = (folder, n) => join(pathsOf(folder).thread, `${n}.md`);
-const waitPath = (folder, id) => join(folder, "waits", `${id}.json`);
+const waitPath = (folder, id, token) => join(folder, "waits", id, `${token}.json`);
 
 export const newRoundFolder = (rounds) => nextIn(rounds);
 export const earlierRounds = (folder) => numbersIn(dirname(folder)).filter((n) => n < Number(basename(folder))).map((n) => join(dirname(folder), String(n)));
@@ -496,9 +496,10 @@ function reportOf(folder) {
 const MARK_LIFE = 60e3, HOLD = 3.5 * 3600e3, POLL = 1000;
 const MARK = "[rp-council-wait ", MARKED = /^.*\[rp-council-wait (\{[^\n]*?\})\]/m;
 const UNHELD = "There is nothing for you yet, and this wait was not held, or was cut off. Run council wait again, as you last ran it. When this line comes back at once, this session lacks the hook of the Radical Pipelines plugin: report that as a blocker, and stop.";
-const waitOf = (folder, id) => { const text = textOf(waitPath(folder, id)); return text === null ? null : jsonOf(text, (reason) => fail(`${waitPath(folder, id)}: ${reason}`)); };
+const waitAt = (path) => { const text = textOf(path); return text === null ? null : jsonOf(text, (reason) => fail(`${path}: ${reason}`)); };
 const touch = (path) => { try { utimesSync(path, new Date(), new Date()); } catch (error) { if (error.code !== "ENOENT") throw error; } };
-const endWait = (folder, id) => rmSync(waitPath(folder, id), { force: true });
+const endWait = (path) => rmSync(path, { force: true });
+const endWaits = (folder, id) => { const at = join(folder, "waits", id); if (existsSync(at)) for (const name of readdirSync(at)) if (name.endsWith(".json")) endWait(join(at, name)); };
 
 // What `text`, a shell command's output, becomes: when it holds the mark of a wait nobody holds yet, the promise of the
 // text with what came for the seat in the mark's place; else null. Null too when `gone()` says that nobody waits for the
@@ -509,20 +510,20 @@ export async function hold(text, { gone = () => false, limit = HOLD, report = RE
   let folder, seat, token;
   try { ({ folder, seat, token } = JSON.parse(mark[1])); } catch { return null; }
   if (![folder, seat, token].every((value) => typeof value === "string") || !isAbsolute(folder) || !MEMBER_ID.test(seat) || !/^[0-9a-f]+$/.test(token)) return null;
-  const mine = () => { const wait = waitOf(folder, seat); return wait?.token === token ? wait : null; }, claim = join(folder, "waits", token), replaced = (news) => text.replace(mark[0], () => news);
+  const path = waitPath(folder, seat, token), claim = join(dirname(path), token), replaced = (news) => text.replace(mark[0], () => news);
   const since = Date.now();
   let held = false;
   try {
-    if (!(since - mine()?.at <= MARK_LIFE)) return null;
+    if (!(since - waitAt(path)?.at <= MARK_LIFE)) return null;
     try { closeSync(openSync(claim, "wx")); held = true; } catch (error) { if (error.code === "EEXIST") return null; throw error; }
     for (;;) {
       if (!existsSync(folder)) return replaced(ENDED);
-      const wait = mine();
+      const wait = waitAt(path);
       if (!wait) return null;
-      if (gone()) { endWait(folder, seat); return null; }
-      touch(waitPath(folder, seat));
+      if (gone()) { endWait(path); return null; }
+      touch(path);
       const waited = Date.now() - since, news = newsFor(folder, seat, wait.read) ?? (seat === SECRETARY && waited >= report ? reportOf(folder) : waited >= limit ? AGAIN : null);
-      if (news) { endWait(folder, seat); return replaced(news); }
+      if (news) { endWait(path); return replaced(news); }
       await new Promise((done) => { setTimeout(done, poll); });
     }
   } catch (error) { return replaced(`rp: ${error.message}`); }
@@ -538,7 +539,7 @@ function turnOf(args, command) {
   const folder = resolve(process.cwd(), given), round = readRound(folder) ?? wrong(command, `no council folder: ${given}`, "give the council folder your assignment names; when it is gone, the round is over: end your turn");
   const seats = [...round.members, SECRETARY], id = seats.find((each) => roleNameOf(round.role, each) === seat);
   if (!id) wrong(command, `${seat} has no seat in this council`, `give --role your own role name: ${seats.map((each) => roleNameOf(round.role, each)).join(", ")}`);
-  endWait(folder, id);
+  endWaits(folder, id);
   return { folder, round, id, read: readOf(args, command, id, talkIn(folder, round)) };
 }
 // The number of the last entry a member says it has read: 0, or that of one it was given, which its own is not.
@@ -619,7 +620,7 @@ function waiting({ folder, id, read }, done = "") {
   const news = newsFor(folder, id, read), before = done && `${done}\n\n`;
   if (news) return say(`${before}${news}`);
   const token = createHash("sha256").update(`${id} ${process.pid} ${Date.now()} ${Math.random()}`).digest("hex").slice(0, 32);
-  writeWhole(waitPath(folder, id), (scratch) => writeFileSync(scratch, jsonText({ token, at: Date.now(), read })));
+  writeWhole(waitPath(folder, id, token), (scratch) => writeFileSync(scratch, jsonText({ at: Date.now(), read })));
   say(`${before}${UNHELD} ${MARK}${JSON.stringify({ folder, seat: id, token })}]`);
 }
 

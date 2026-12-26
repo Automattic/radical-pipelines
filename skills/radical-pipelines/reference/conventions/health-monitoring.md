@@ -13,7 +13,7 @@ Health tick for pipeline <pipeline slug> on branch <pipeline branch>, worktree <
 Inspect the run's worktrees and councils' folders, and the state of its roles, through `tools/<tool>.md`. A council's secretary wakes its members when their turns end: of a member, look only for items 1 and 2.
 
 1. **Pending permission requests** — find them per `tools/<tool>.md` and tell the owner, who answers them.
-2. **Stalled roles** — a role that has not ended its turn, has no pending permission request, and has produced no commit, file write, or tool output for the threshold. One whose long check still shows activity is at work; so is a member of a council while `waits/<member id>.json` in the council folder has changed within the last minute, and a secretary while a member of its round is at work or the council folder changes.
+2. **Stalled roles** — a role that has not ended its turn, has no pending permission request, and has produced no commit, file write, or tool output for the threshold. One whose long check still shows activity is at work. So is a member or the secretary of a council while a `.json` file in its own `waits/<member id>/`, or `waits/secretary/`, in the council folder has changed within the last minute.
 3. **Dead roles** — a role that has not ended its turn and whose session is gone or whose turn failed.
 4. **Login or API-key errors** — a role or the orchestrator hit a provider authentication failure.
 5. **Network failures** — a tool call failed with a transient network error.

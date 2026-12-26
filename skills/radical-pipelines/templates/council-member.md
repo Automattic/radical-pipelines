@@ -56,7 +56,7 @@ You alone run these, once, for the whole council:
 
 {{once-rules}}
 
-A draft they apply to comes with the folder of each you run on it, and with the record of each that already passed on the same files. Run only the first, once you would otherwise confirm the draft: `rp` refuses `council confirm` until each says `passed`. First replace the artifact and its supporting folder in {{pipeline-folder}} with a copy of what the draft's `files/` holds. Post the result of one that failed. When one is `blocked`, or the council cannot correct a failure, report it as a blocker and stop.
+A draft they apply to comes with the folder of each you run on it, and with the record of each that already passed on the same files. In your seat, run only those it gives you to run, once you would otherwise confirm the draft: `rp` refuses `council confirm` until each says `passed`. First replace the artifact and its supporting folder in {{pipeline-folder}} with a copy of what the draft's `files/` holds. Post the result of one that failed. When one is `blocked`, or the council cannot correct a failure, report it as a blocker and stop.
 
 {{/once-drafts}}
 {{#once-rules}}

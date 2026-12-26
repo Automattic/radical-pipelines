@@ -1337,10 +1337,9 @@ function assignmentOf(ctx, wake, tip, reviewHead, round = null) {
   const laterInputs = [...state.docs.values()].filter((doc) => doc.kind === "later" && (!artifact || doc.targets.includes(artifact.phase.name))).map((doc) => at(doc.path));
   // A member of a council of several writes in its own folder of the council folder.
   const own = round && !secretary ? pathsOf(round.folder).member(member.id) : null;
-  // The rules of the shared ones, but for those a review's runner need not run again.
-  const passed = own && member.id === runnerOf(round.members) ? checksOf(round.folder).filter(({ stands }) => stands).map(({ guardrail }) => guardrail) : [];
+  const checks = own ? memberChecksOf(member, round) : null;
   const values = {
-    ...facts, ...carried, council: Boolean(own), "once-rules": shared.filter(({ name }) => !passed.includes(name)).map(({ name, text }) => entryOf(name, "rule", expand("guardrails")(text, {}))),
+    ...facts, ...carried, council: Boolean(own), "once-rules": shared.filter(({ name }) => !(checks?.runner && checks.read.some(({ guardrail }) => guardrail === name))).map(({ name, text }) => entryOf(name, "rule", expand("guardrails")(text, {}))),
     facts: carries.some((key) => keeps[key]?.size) ? FACTS.map((name) => `- \`{${name}}\`: ${facts[name]}`.trimEnd()) : [],
     "turn-commit": tip,
     rp: RP,
@@ -1385,7 +1384,7 @@ function assignmentOf(ctx, wake, tip, reviewHead, round = null) {
     return fill(template, given, path);
   };
   const seated = round || secretary ? { ...seatValuesOf(wake, round, { artifact, at, later }), ...values } : values;
-  const text = secretary ? filled(SECRETARY, { ...seated, ...secretaryValuesOf(wake, round, artifact) }) : own ? `${filled(templateName, seated)}\n${filled("council-member", { ...seated, ...memberValuesOf(wake, round, artifact) })}` : filled(templateName, values);
+  const text = secretary ? filled(SECRETARY, { ...seated, ...secretaryValuesOf(wake, round, artifact) }) : own ? `${filled(templateName, seated)}\n${filled("council-member", { ...seated, ...memberValuesOf(wake, round, artifact, checks) })}` : filled(templateName, values);
   files.unshift([join(gitDir, "rp", `${wake.profile}.md`), text]);
   return files;
 }
@@ -1401,16 +1400,21 @@ function seatValuesOf({ name, role, turn }, round, { artifact, at, later }) {
     review: reviews(role), "review-first": Boolean(round) && reviews(role) && !later, "review-later": Boolean(later),
   };
 }
-// A member's own. The first member runs each guardrail that runs once whose record does not stand, and every other member
-// reads its record. A review's are known when the round opens; a producer council's come with each draft (council.mjs).
-function memberValuesOf({ member }, { folder, members, guardrails }, artifact) {
-  const runner = member.id === runnerOf(members), checks = checksOf(folder), running = runner ? checks.filter((check) => !check.stands) : [];
+// What a member does with each guardrail that runs once: whether it is the first member, the `runner`; the records of those
+// it is to `run`, which do not stand; and of those it is to `read`, all the others. A review's are known when the round
+// opens; a producer council's come with each draft (council.mjs).
+function memberChecksOf({ id }, { folder, members }) {
+  const runner = id === runnerOf(members), checks = checksOf(folder), toRun = ({ stands }) => runner && !stands;
+  return { runner, run: checks.filter(toRun), read: checks.filter((check) => !toRun(check)) };
+}
+// A member's own, with what `memberChecksOf` gives.
+function memberValuesOf({ member }, { folder, members, guardrails }, artifact, { runner, run, read }) {
   const named = ({ guardrail, folder: record }) => `${guardrail} — ${record}`;
   return {
     "other-members": members.filter((id) => id !== member.id).join(", "),
     "member-folder": pathsOf(folder).member(member.id),
     "published-supporting-folder": artifact ? supportingOf(artifact) : "",
-    runner, "once-run": running.map(named), "once-read": checks.filter((check) => !running.includes(check)).map(named),
+    runner, "once-run": run.map(named), "once-read": read.map(named),
     "once-drafts": artifact ? guardrails.map(({ name }) => name) : [],
   };
 }

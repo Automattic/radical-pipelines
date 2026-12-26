@@ -17,7 +17,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCheck } from "../lib/check-runner.mjs";
@@ -144,7 +144,10 @@ export async function run(ctx) {
     openRound(folder, { role: "spec-producer", pipeline: join(sandboxDir, "pipeline"), commit: "1".repeat(40), members: ["a", "b"], frontier: {}, guardrails: [] });
     const rp = join(REPO_ROOT, "skills/radical-pipelines/scripts/rp.mjs");
     const say = (verb, id, message) => execFileSync("node", [rp, "council", verb, folder, "--role", `spec-producer-${id}`, ...(message ? ["--body", "-"] : [])], { encoding: "utf8", input: message ?? "" });
-    const holds = (id) => existsSync(join(folder, "waits", `${id}.json`)) && existsSync(join(folder, "waits", JSON.parse(readFileSync(join(folder, "waits", `${id}.json`), "utf8")).token));
+    const holds = (id) => {
+      const waits = join(folder, "waits", id), names = existsSync(waits) ? readdirSync(waits) : [];
+      return names.some((name) => name.endsWith(".json") && names.includes(name.slice(0, -".json".length)));
+    };
     const until = async (condition, label) => {
       for (let i = 0; !condition(); i++) {
         assert.ok(i < 300, `timed out: ${label}`);
