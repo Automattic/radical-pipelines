@@ -1384,7 +1384,7 @@ function assignmentOf(ctx, wake, tip, reviewHead, round = null) {
     return fill(template, given, path);
   };
   const seated = round || secretary ? { ...seatValuesOf(wake, round, { artifact, at, later }), ...values } : values;
-  const text = secretary ? filled(SECRETARY, { ...seated, ...secretaryValuesOf(wake, round, artifact) }) : own ? `${filled(templateName, seated)}\n${filled("council-member", { ...seated, ...memberValuesOf(wake, round, artifact, checks) })}` : filled(templateName, values);
+  const text = secretary ? filled(SECRETARY, { ...seated, ...secretaryValuesOf(wake, round, artifact) }) : own ? `${filled(templateName, seated)}\n${filled("council-member", { ...seated, ...memberValuesOf(wake, round, artifact, checks) })}` : artifact && artifact.phase !== IMPLEMENTATION ? `${filled(templateName, values)}\n${filled("producer-alone", values)}` : filled(templateName, values);
   files.unshift([join(gitDir, "rp", `${wake.profile}.md`), text]);
   return files;
 }

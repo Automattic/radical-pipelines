@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import {
-  COUNCIL_COMMANDS, RpError, checksOf, continueRound, digestOf, earlierRounds, endTurn, hold, newRoundFolder, nextStep, openRound, pathsOf, readRound, requirePosted, wakeSecretary,
+  COUNCIL_COMMANDS, RpError, checksOf, continueRound, digestOf, earlierRounds, endTurn, hold, memberTurn, newRoundFolder, nextStep, openRound, pathsOf, readRound, requirePosted, wakeSecretary,
 } from "../../../skills/radical-pipelines/scripts/council.mjs";
 
 const SCRIPT = new URL("../../../skills/radical-pipelines/scripts/council.mjs", import.meta.url).href;
@@ -491,6 +491,20 @@ describe("waiting", () => {
     const result = hold(await command("wait", folder, "secretary"), fast);
     await command("wait", folder, "b");
     assert.match(await result, /^Your step: Merge/);
+  });
+
+  it("tells the secretary once that a member ended its turn, before a step alone, and never once the draft is confirmed", async () => {
+    const start = (folder, id) => { put(join(folder, "../rp/spec-producer.md"), `- Your folder: ${folder}/members/${id}\n`); return `Read your assignment: ${join(folder, "../rp/spec-producer.md")}.`; };
+    const folder = round(POSITIONS.slice(0, 3));
+    memberTurn(start(folder, "b"), true);
+    await takes(/^Nothing for you yet\. a waits; b has ended its turn\. See to the members/, "wait", folder, "secretary");
+    await takes(/rp-council-wait/, "wait", folder, "secretary");
+    memberTurn(start(folder, "b"), true);
+    await command("wait", folder, "b");
+    await takes(/^Your step: Merge/, "wait", folder, "secretary");
+    const done = round([...POSITIONS, DRAFT]);
+    for (const id of ["a", "b"]) { reads(done, id, 5); await command("confirm", done, id); memberTurn(start(done, id), true); }
+    await takes(/rp-council-wait/, "wait", done, "secretary");
   });
 
   it("holds nothing without a mark, for a mark already held or ended, for one a minute old, and once nobody waits for the result", async () => {

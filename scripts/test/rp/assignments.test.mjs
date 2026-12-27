@@ -35,6 +35,7 @@ let ECHO;
 before(() => {
   ECHO = skillWith({
     ...Object.fromEntries(["spec-producer", "design-doc-producer", "implementer"].map((name) => [name, echo(name, PRODUCER, FLAGS)])),
+    "producer-alone": "",
     "reviewer-first": echo("reviewer-first", [...COMMON, "review-base"]),
     "reviewer-later": echo("reviewer-later", [...COMMON, "review-base", "thread", "thread-arg", "diff", "conflicts", "changed-inputs"], ["code-changed"]),
     "reviewer-repair": echo("reviewer-repair", [...COMMON, "review-base"]),
@@ -741,7 +742,8 @@ describe("assignments in a repository and a skill whose paths hold a space and a
   before(() => {
     script = skillWith({
       ...Object.fromEntries(["spec-producer", "design-doc-producer", "implementer"].map((name) => [name, echo(name, PRODUCER, FLAGS)])),
-      "reviewer-first": echo("reviewer-first", [...COMMON, "review-base"]),
+      "producer-alone": "",
+    "reviewer-first": echo("reviewer-first", [...COMMON, "review-base"]),
       "reviewer-later": echo("reviewer-later", [...COMMON, "review-base", "thread", "thread-arg", "diff"]),
       "reviewer-repair": echo("reviewer-repair", [...COMMON, "review-base"]),
     }, "the skill's folder");

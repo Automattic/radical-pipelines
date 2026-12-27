@@ -4,6 +4,9 @@
 // status of every `rp` command, every assignment and `reviewer.diff`, every ref, worktree, and working tree status after
 // each step, and the pipeline branch's log and tree.
 //
+// A producer's assignment ends with `producer-alone.md`, which holds what v4's profiles said of working alone: it is taken
+// out of this version's record.
+//
 // REPLACEMENTS is the complete list of the intended differences: v4 runs with them applied, and anything else that
 // differs fails. v4 also runs as it was, and must differ from the replaced one in names and hashes alone, so no
 // replacement changes what v4 does.
@@ -407,6 +410,7 @@ const REVIEWERS = { "an open review by a reviewer with a name, continued where n
 
 // --- the comparison -------------------------------------------------------------
 
+const ALONE = `\n${readFileSync(join(SKILL, "templates/producer-alone.md"), "utf8")}`;
 // Runs a scenario through each version, one after another at the same path: what each prints and leaves, as lines.
 function record(name) {
   const temporary = realpathSync(mkdtempSync(join(tmpdir(), "rp-equivalence-"))), at = join(temporary, "run"), id = REVIEWERS[name] ?? "default";
@@ -421,7 +425,8 @@ function record(name) {
       }
       const run = new Run(at, NAMES(id)[version]);
       SCENARIOS[name](run);
-      return [version, run.log.join("\n")];
+      const log = run.log.join("\n");
+      return [version, version === "current" ? log.replaceAll(ALONE, "") : log];
     }));
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 }

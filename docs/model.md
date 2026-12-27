@@ -103,7 +103,7 @@ Roles persist within a phase when the tool allows it and are replaced by a new i
 
 A member of a council of several gets its role's assignment for the turn, followed by one part that says where it writes, how it talks with the others, and how the council agrees.
 
-The producers and the implementer share one shape — Role, Seat, Turn, Rules, Protocol, Formats — under one rule: what is constant across a role's turns lives in its profile, what changes lives in its assignment. The reviewer's profile only points to its assignment, where its request lives (§ Review).
+The producers and the implementer share one shape — Role, Seat, Turn, Rules, Protocol, Formats — under one rule: what is constant across a role's turns lives in its profile, what changes lives in its assignment. How a producer writes, commits, and ends its turn differs between working alone and in a council, so its assignment says it, and its profile has no Protocol. The reviewer's profile only points to its assignment, where its request lives (§ Review).
 
 ## Observation
 
@@ -192,6 +192,8 @@ A round ends. A member writes up to nine messages on one draft; the secretary th
 ### Waiting
 
 Every seat takes the whole round in one turn. A seat with nothing to do runs `rp council wait`, and a hook of the plugin holds that command's result until there is something for it. Waiting costs no tokens, and what a member has read stays in its context. The alternative, ending the turn and being woken for each message, spends a turn of the one that wakes and a resumption of the one woken on every message.
+
+A waiting secretary cannot see its tool's notice that a member's turn ended, so the plugin records it and ends the secretary's wait. The secretary then wakes that member. A report every 50 minutes covers an end no event tells of.
 
 ### The secretary
 

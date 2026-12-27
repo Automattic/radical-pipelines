@@ -49,6 +49,7 @@
 //   waits/<id>/<token>.json   a wait of the seat, while nothing has ended it: `at`, its time; and `read`, the number its
 //                         command named. The hook that holds the wait touches it at every look, and removes no other.
 //   waits/<id>/<token>    made by the one hook that holds that wait.
+//   ended/<id>            the member ended its turn, and the secretary has not been told.
 //   members/<id>/         the member: its position, its evidence, its scratch.
 //   draft/                the secretary's working draft: `commit.md`, `files/`, `messages/`.
 //   map.md                the secretary's merge map.
@@ -77,6 +78,9 @@
 //   finds the mark and calls `hold`, which keeps that result back until there is something, so the seat waits inside its
 //   turn. A mark is held once, within a minute of its wait. A seat that reads the line itself waits again, and has no hook when it
 //   then reads it again.
+//
+//   The hooks also call `memberTurn` when a session's turn begins and ends, so a waiting secretary learns at once that a
+//   member ended its own. It also hears how the members are when nothing else has come for long.
 //
 // WHAT RP.MJS KEEPS
 //
@@ -443,7 +447,7 @@ const QUIET = "Every member waits, and nobody has anything left to read: the cou
 const AGAIN = "Nothing new yet: run council wait again.";
 // The longest text of messages given whole; longer ones are given by their paths. How long the secretary's news of a
 // confirmed draft waits for the members to end their turns, and how long it waits before it hears how the members are.
-const MAX_TEXT = 20000, GRACE = 20e3, REPORT = 5 * 60e3;
+const MAX_TEXT = 20000, GRACE = 20e3, REPORT = 50 * 60e3;
 
 // Messages as text: each headed by who wrote it, a draft by its copy.
 function messagesText(entries) {
@@ -474,19 +478,37 @@ function newsFor(folder, id, read) {
     return talk.draft && !due && round.members.every(talk.idle) && !talk.answerOf(id) ? QUIET : null;
   }
   if (due === "Confirmed") return Date.now() - statSync(entries.at(-1).path).mtimeMs < GRACE ? null : CONFIRMED;
-  if (!due) return null;
+  if (!due) return endedIn(folder, round).length ? reportOf(folder) : null;
   const answers = talk.draft ? `\n\nAnswers: ${round.members.map((each) => `${each} ${talk.answerOf(each)}`).join(", ")}.` : "";
   return `Your step: ${due}. The next draft is draft ${talk.drafts + 1}.${answers}\n\n${talk.posts.length ? messagesText(talk.posts) : "No member wrote about this draft."}`;
 }
-// The members' state, for a secretary that has waited long: who has not finished, and how long since it last wrote a file.
+// The members' state, for a secretary one of whose members ended its turn, which it is told once, or that has waited long:
+// who ended its turn, who has not finished, and how long since it last wrote a file.
 function reportOf(folder) {
-  const round = readRound(folder), entries = entriesOf(folder, round), talk = talkOf(round, entries);
+  const round = readRound(folder), entries = entriesOf(folder, round), talk = talkOf(round, entries), ended = endedIn(folder, round);
+  for (const id of ended) rmSync(endedPath(folder, id), { force: true });
   const lines = round.members.map((id) => {
+    if (ended.includes(id)) return `${id} has ended its turn`;
     if (talk.draft ? talk.idle(id) : talk.finished(id)) return `${id} waits`;
     const own = pathsOf(folder).member(id), files = [...entries.filter(({ seat }) => seat === id).map(({ path }) => path), ...filesIn(own).map((rel) => join(own, rel))].filter((path) => existsSync(path));
     return `${id} has not finished${files.length ? `, and last wrote ${Math.round((Date.now() - Math.max(...files.map((path) => statSync(path).mtimeMs))) / 60e3)} minutes ago` : ", and has written nothing"}`;
   });
   return `Nothing for you yet. ${lines.join("; ")}. See to the members as your profile says, then run council wait again.`;
+}
+
+// --- the members' turns -------------------------------------------------------------
+
+const endedPath = (folder, id) => join(folder, "ended", id);
+const endedIn = (folder, { members }) => members.filter((id) => existsSync(endedPath(folder, id)));
+
+// Records that a session's turn `ended`, or began, when the session is a member of an open round: `message`, the one that
+// started the session, names its assignment, and that names its folder in the council's. For the hooks.
+export function memberTurn(message, ended) {
+  const assignment = message.match(/^Read your assignment: (\/[^\n]*?\/rp\/[a-z-]+\.md)\./)?.[1];
+  const [, folder, id] = (assignment && textOf(assignment))?.match(/^- Your folder: (\/.*)\/members\/([^/\n]+)$/m) ?? [];
+  if (!folder || !readRound(folder)?.members.includes(id)) return;
+  if (ended) writeWhole(endedPath(folder, id), (scratch) => writeFileSync(scratch, ""));
+  else rmSync(endedPath(folder, id), { force: true });
 }
 
 // --- waiting ----------------------------------------------------------------------

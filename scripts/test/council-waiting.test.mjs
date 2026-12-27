@@ -19,7 +19,7 @@ import { createFakeCtx, isolatedDeps } from "./opencode/fixture.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const RP = join(REPO, "skills/radical-pipelines/scripts/rp.mjs");
-const HOOK = JSON.parse(readFileSync(join(REPO, "hooks/hooks.json"), "utf8")).hooks.PostToolUse[0];
+const HOOKS = JSON.parse(readFileSync(join(REPO, "hooks/hooks.json"), "utf8")).hooks, HOOK = HOOKS.PostToolUse[0];
 
 let base, folder;
 beforeEach(() => {
@@ -58,6 +58,14 @@ function memberWaits() {
   };
   return { stdout, finish };
 }
+/** The message that starts `id`'s session, naming an assignment that gives its folder. */
+function firstMessage(id) {
+  const assignment = join(base, `${id}/rp/spec-producer.md`);
+  mkdirSync(join(base, id, "rp"), { recursive: true });
+  writeFileSync(assignment, `## Council\n\n- Your folder: ${folder}/members/${id}\n`);
+  return `Read your assignment: ${assignment}. Your subagent model \`small\` is \`small\`.`;
+}
+const ENDED = /^Nothing for you yet\. a waits; b has ended its turn\. See to the members/;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(condition) {
   for (let i = 0; !condition(); i++) {
@@ -69,9 +77,14 @@ const held = (stdout) => { const { seat, token } = JSON.parse(stdout.match(/\[rp
 
 describe("the opencode plugin's hook", () => {
   const eventOf = (text, fields = {}) => ({ tool: "shell", sessionID: "ses_1", status: "completed", result: { content: [{ type: "text", text }] }, ...fields });
-  async function plugin() {
+  async function plugin(messages = {}) {
     const fake = createFakeCtx();
-    const cleanup = await setup(fake.ctx, isolatedDeps({ env: {} }));
+    fake.ctx.location = { directory: "/here" };
+    const requestFn = async ({ pathname }) => {
+      const [, , , id, list] = pathname.split("/"), directory = id === "ses_elsewhere" ? "/there" : "/here";
+      return { status: 200, body: { data: list ? [{ type: "agent" }, { type: "user", text: messages[id] ?? "Hello." }] : { id, location: { directory } } } };
+    };
+    const cleanup = await setup(fake.ctx, isolatedDeps({ env: { RP_OPENCODE_SERVER_URL: "http://localhost:1", OPENCODE_PASSWORD: "p" }, requestFn }));
     return { fake, cleanup, after: fake.hooks.get("execute.after") };
   }
 
@@ -102,6 +115,24 @@ describe("the opencode plugin's hook", () => {
     await cleanup();
   });
 
+  for (const type of ["succeeded", "failed", "interrupted"])
+    test(`tells a waiting secretary that a member's turn ${type}, unless the member began another`, async () => {
+      const { fake, after, cleanup } = await plugin({ ses_b: firstMessage("b"), ses_elsewhere: firstMessage("a") });
+      const { stdout } = secretaryWaits(), event = eventOf(stdout), result = after(event);
+      await until(() => held(stdout));
+      for (const sessionID of ["ses_other", "ses_elsewhere"]) {
+        fake.emit({ type: `session.execution.${type}`, data: { sessionID } });
+      }
+      fake.emit({ type: `session.execution.${type}`, data: { sessionID: "ses_b" } });
+      await result;
+      assert.match(event.result.content[0].text, ENDED);
+      fake.emit({ type: `session.execution.${type}`, data: { sessionID: "ses_b" } });
+      await until(() => existsSync(join(folder, "ended/b")));
+      fake.emit({ type: "session.execution.started", data: { sessionID: "ses_b" } });
+      await until(() => !existsSync(join(folder, "ended/b")));
+      await cleanup();
+    });
+
   test("ends the wait of an interrupted session alone, and every wait with the location", async () => {
     const { fake, after, cleanup } = await plugin();
     const { stdout } = secretaryWaits();
@@ -123,8 +154,8 @@ describe("the opencode plugin's hook", () => {
 });
 
 describe("the Claude Code plugin's hook", () => {
-  const start = (event) => {
-    const child = spawn("sh", ["-c", HOOK.hooks[0].command], { env: { ...process.env, CLAUDE_PLUGIN_ROOT: REPO } });
+  const start = (event, hook = HOOK) => {
+    const child = spawn("sh", ["-c", hook.hooks[0].command], { env: { ...process.env, CLAUDE_PLUGIN_ROOT: REPO } });
     const out = { stdout: "", stderr: "" };
     for (const name of ["stdout", "stderr"]) {
       child[name].on("data", (chunk) => {
@@ -166,5 +197,46 @@ describe("the Claude Code plugin's hook", () => {
     await until(() => !held(stdout));
     finish();
     assert.match(council("wait", "a"), /An objection\./);
+  });
+
+  describe("on a member's turn", () => {
+    const transcript = () => join(base, "session.jsonl");
+    const agent = (id, content) => {
+      mkdirSync(join(base, "session/subagents"), { recursive: true });
+      writeFileSync(join(base, `session/subagents/agent-${id}.jsonl`), `${[{ type: "attachment" }, { type: "user", message: { content } }, { type: "user", message: { content: "Go on." } }].map((line) => JSON.stringify(line)).join("\n")}\n`);
+    };
+    const run = async (name, fields) => {
+      const hook = name === "PostToolUse" ? HOOKS.PostToolUse.find(({ matcher }) => matcher === "TaskStop") : HOOKS[name][0];
+      assert.deepEqual(await start({ hook_event_name: name, transcript_path: transcript(), ...fields }, hook).ended, { status: 0, stdout: "", stderr: "" });
+    };
+
+    test("runs for the plugin's profiles alone where the event says the agent's type", () => {
+      for (const name of ["SubagentStart", "SubagentStop"]) {
+        assert.ok(new RegExp(HOOKS[name][0].matcher).test("radical-pipelines:reviewer"));
+        assert.ok(!new RegExp(HOOKS[name][0].matcher).test("general-purpose"));
+      }
+    });
+
+    for (const [name, fields] of [["SubagentStop", { agent_id: "b1" }], ["StopFailure", { agent_id: "b1", error: "rate_limit" }], ["PostToolUse", { agent_id: "other", tool_name: "TaskStop", tool_input: { task_id: "b1" } }]])
+      test(`${name} tells a waiting secretary that it ended, unless the member began another`, async () => {
+        agent("b1", firstMessage("b"));
+        const { stdout } = secretaryWaits(), { ended } = start(eventOf(stdout));
+        await until(() => held(stdout));
+        await run(name, fields);
+        assert.match(JSON.parse((await ended).stdout).hookSpecificOutput.updatedToolOutput.stdout, ENDED);
+        await run(name, fields);
+        assert.ok(existsSync(join(folder, "ended/b")));
+        await run("SubagentStart", { agent_id: "b1" });
+        assert.ok(!existsSync(join(folder, "ended/b")));
+      });
+
+    test("records nothing of any other agent, of the main session, or of a session it cannot read", async () => {
+      agent("c1", [{ type: "text", text: "Read the file." }]);
+      agent("c2", `Read your assignment: ${join(base, "none/rp/reviewer.md")}.`);
+      for (const agent_id of ["c1", "c2", "c3", undefined]) {
+        await run("StopFailure", { agent_id });
+      }
+      assert.ok(!existsSync(join(folder, "ended")));
+    });
   });
 });

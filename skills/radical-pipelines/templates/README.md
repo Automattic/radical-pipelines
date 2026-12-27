@@ -1,6 +1,6 @@
 # Assignment templates
 
-`rp next --apply` (`../scripts/README.md` § Assignments) fills one of these templates for each turn and writes it as the role's assignment: `<profile>.md` for a producer or the implementer, `secretary.md` for the secretary of a council of several members, and for a reviewer `reviewer-first.md`, `reviewer-later.md` while its review thread is open or approved, or `reviewer-repair.md` when files it wrote are malformed. A member of a council of several gets the template of its council's turn, a blank line, and `council-member.md`. They are the only source of an assignment's wording; the producers', the implementer's, and the secretary's headings and field names are those their profiles refer to by name.
+`rp next --apply` (`../scripts/README.md` § Assignments) fills one of these templates for each turn and writes it as the role's assignment: `<profile>.md` for a producer or the implementer, `secretary.md` for the secretary of a council of several members, and for a reviewer `reviewer-first.md`, `reviewer-later.md` while its review thread is open or approved, or `reviewer-repair.md` when files it wrote are malformed. A member of a council of several gets the template of its council's turn, a blank line, and `council-member.md`; a producer that works alone gets its template, a blank line, and `producer-alone.md`. They are the only source of an assignment's wording; the producers', the implementer's, and the secretary's headings and field names are those their profiles refer to by name.
 
 ## Syntax
 

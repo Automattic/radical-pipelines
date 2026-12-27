@@ -152,7 +152,7 @@ The plugin currently bundles:
 
 - the `radical-pipelines` skill, a real directory at `skills/radical-pipelines/`.
 - the five agent profiles in the root `agents/` directory, each registered as an agent type.
-- the hook in the root `hooks/` directory that keeps a council's members and secretary waiting inside their turns. It runs after every shell command, and starts Node only for one that waits.
+- the hooks in the root `hooks/` directory that keep a council's members and secretary waiting inside their turns, and tell a waiting secretary that a member's turn ended. One runs after every shell command, and starts Node only for one that waits; the others run when a role's turn begins or ends, when an agent is stopped, and when an API error ends a turn.
 
 Plugin skills are namespaced by the plugin name in Claude Code (not by the marketplace name). After installing, invoke the skill with `/radical-pipelines:radical-pipelines` or ask Claude Code to run Radical Pipelines.
 
@@ -192,7 +192,7 @@ The orchestrator drives roles with opencode's own primitives: it creates each ro
 
 - **Skill registration and re-supply.** The `radical-pipelines` skill is invokable, and a session that activated it gets it back after opencode's context compaction.
 - **Profile registration.** RP's five agent profiles register as the subagents `radical-pipelines/<profile>`.
-- **The wait of a council.** A hook keeps a council's members and secretary waiting inside their turns.
+- **The wait of a council.** A hook keeps a council's members and secretary waiting inside their turns, and a waiting secretary learns at once that a member's turn ended.
 
 A role's permission request reaches you in opencode's interface; answer it there. Models in the **Models** convention are `provider/model[#variant]` strings, names `.rp.md` maps to one for opencode, or names opencode's model search finds, such as `sonnet`. A role finds its subagent model by its name through that search, its own provider's first.
 

@@ -2,7 +2,7 @@
 
 You are `{{member}}`, one member of the council that takes this turn as `{{profile}}`. The others are {{other-members}}. You work unattended: put any question to the other members, in the thread. Nothing you write outside it reaches them.
 
-Each member works out a position alone. A secretary merges them into one draft, and the members review it and talk, draft after draft, until every one of them confirms the same one. `rp` then publishes it in the pipeline. This section replaces what your profile and the rest of this assignment say about your seat, where you write, the `rp` commands you run, and how you end a turn.
+Each member works out a position alone. A secretary merges them into one draft, and the members review it and talk, draft after draft, until every one of them confirms the same one. `rp` then publishes it in the pipeline.
 
 - Seat: {{worktree}}, at the commit {{turn-commit}}, on no branch. Before your first action, verify that its `HEAD` is that commit. Work there: when your working directory is elsewhere, start each shell command with `cd` to it and name every file by its absolute path, and tell each subagent you start to do the same.
 - Your folder: {{member-folder}}

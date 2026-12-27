@@ -15,7 +15,7 @@ import { resolveServer } from "./client.mjs";
 import { onContext } from "./resupply.mjs";
 import { SKILLS_SOURCE_DIR, readSkillDirectory } from "./skills.mjs";
 import { PLUGIN_ID } from "./version.mjs";
-import { councilWaits } from "./waiting.mjs";
+import { TURN_EVENTS, councilWaits, readFirstMessage } from "./waiting.mjs";
 
 /**
  * The RP opencode plugin's `setup` function, run once per directory scope.
@@ -66,13 +66,14 @@ async function setup(ctx, deps = {}) {
     )
     .catch(() => undefined);
 
-  const waits = councilWaits(), interruptions = new AbortController();
+  const waits = councilWaits((sessionID) => readFirstMessage(resolveServer({ env, readServiceRecord }), ctx.location?.directory, sessionID, requestFn));
+  const turns = new AbortController();
   const waiting = await Promise.resolve()
     .then(() => ctx.tool.hook("execute.after", waits.onResult))
     .catch(() => undefined);
   void (async () => {
-    for await (const event of ctx.event.subscribe({ signal: interruptions.signal, types: ["session.execution.interrupted"] })) {
-      waits.interrupt(event.data?.sessionID);
+    for await (const event of ctx.event.subscribe({ signal: turns.signal, types: TURN_EVENTS })) {
+      await waits.onTurn(event).catch(() => {});
     }
   })().catch(() => {});
 
@@ -82,7 +83,7 @@ async function setup(ctx, deps = {}) {
       return;
     }
     cleaned = true;
-    interruptions.abort();
+    turns.abort();
     waits.end();
     for (const each of [registration, waiting]) {
       await Promise.resolve(each?.dispose?.()).catch(() => {});
@@ -108,7 +109,7 @@ export {
   resolveAgentsTargetDir,
 } from "./agents.mjs";
 
-export { councilWaits } from "./waiting.mjs";
+export { TURN_EVENTS, councilWaits, readFirstMessage } from "./waiting.mjs";
 
 export {
   readPackageVersion,

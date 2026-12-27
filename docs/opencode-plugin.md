@@ -33,9 +33,11 @@ A checkpoint seals history away from every request, so the plugin reads a sessio
 
 A seat of a council that has nothing to do runs `rp council wait`, which prints a line ending in a mark. The plugin's `execute.after` hook runs after each tool call. When a shell command's result holds the mark, the hook holds that result until the council's folder has something for the seat, and then puts it in place of the line. The model sees one long command.
 
-opencode does not tell a hook that its turn was interrupted, so the plugin follows the server's `session.execution.interrupted` events and ends that session's waits; the seat's next command gives it what came meanwhile. It ends every wait when the location is disposed. A mark is held once, within a minute, so a result shown again waits for nothing.
+opencode does not tell a hook that its turn was interrupted, so the plugin follows the server's `session.execution` events and ends the waits of a session that is interrupted; the seat's next command gives it what came meanwhile. It ends every wait when the location is disposed. A mark is held once, within a minute, so a result shown again waits for nothing.
 
-The rules are in [`council.mjs`](../skills/radical-pipelines/scripts/council.mjs) § WAITING, which the Claude Code plugin shares: its `PostToolUse` hook, in [`hooks/`](../hooks/), does the same.
+A secretary that waits does not see opencode's notice that a member's turn ended, because its own command is still running. From the same events, and from the message that started each session, which names its assignment, the plugin records that a council's member began or ended a turn. The secretary's wait then ends with the members' state, and the secretary wakes the member.
+
+The rules are in [`council.mjs`](../skills/radical-pipelines/scripts/council.mjs) § WAITING, which the Claude Code plugin shares: its hooks, in [`hooks/`](../hooks/), do the same.
 
 ## Agent profiles
 

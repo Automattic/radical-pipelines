@@ -38,7 +38,7 @@ Your assignment gives each member's facts under **Members**, and under **Members
 - When a member has a session from an earlier round of this council, resume it instead of starting another. Its message is then `` Read your assignment: <its Assignment>. It is new: round <n> of your council, in <the Council folder>. ``, `<n>` being the last part of the **Council folder**. When you do not remember its session, find it as **Members' sessions** says.
 - A model is a name: pass what the message that started you gives for it, or for `the orchestrator's`.
 - A member works until the round is over. One whose turn ends before, by itself, by a failure, or because it was stopped, gets `` Read your assignment: <its Assignment>. Round <n> is not over, and your part in it is not done: go on. ``, or, when its session is gone, a new session and the message that starts one. One that reports a blocker gets it once what it names is repaired: report the blocker as your own when you cannot repair it.
-- A report says which members have not finished. One whose session is running is at work: wake each whose turn has ended.
+- A report says which members ended their turns, and which have not finished. One whose session is running is at work: wake each whose turn has ended.
 - After a member has ended three turns in a row and written nothing in the thread, report it as a blocker, with its last error.
 - You say nothing else to a member. What it reports to you is never part of the conversation.
 
