@@ -1391,7 +1391,7 @@ function assignmentOf(ctx, wake, tip, reviewHead, round = null) {
 // The values every seat of a council of several gets beside its role's: its round's, empty on a Repair, which belongs to
 // none, and the kind of turn its council takes. Its role's values replace those of the same name.
 function seatValuesOf({ name, role, turn }, round, { artifact, at, later }) {
-  const none = { produce: false, respond: false, threads: [], thread: "", diff: "" };
+  const none = { produce: false, respond: false, threads: [], thread: "", diff: "", "write-to": "" };
   return {
     ...none, seat: name,
     "council-thread": round ? pathsOf(round.folder).thread : "", "council-folder-arg": round ? shellWord(round.folder) : "",

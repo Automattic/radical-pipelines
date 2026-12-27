@@ -35,7 +35,7 @@ A seat of a council that has nothing to do runs `rp council wait`, which prints 
 
 opencode does not tell a hook that its turn was interrupted, so the plugin follows the server's `session.execution` events and ends the waits of a session that is interrupted; the seat's next command gives it what came meanwhile. It ends every wait when the location is disposed. A mark is held once, within a minute, so a result shown again waits for nothing.
 
-A secretary that waits does not see opencode's notice that a member's turn ended, because its own command is still running. From the same events, and from the message that started each session, which names its assignment, the plugin records that a council's member began or ended a turn. The secretary's wait then ends with the members' state, and the secretary wakes the member.
+A secretary that waits does not see opencode's notice that a member's turn ended, because its own command is still running. From the same events, and from the message that started each session, which names its assignment, the plugin records that a council's member began or ended a turn. A member that only waits for a subagent it started has not ended its own, for the subagent's result continues it. The secretary's wait then ends with the members' state, and the secretary wakes the member.
 
 The rules are in [`council.mjs`](../skills/radical-pipelines/scripts/council.mjs) § WAITING, which the Claude Code plugin shares: its hooks, in [`hooks/`](../hooks/), do the same.
 

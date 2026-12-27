@@ -14,7 +14,8 @@ You write for the council your assignment names under **Council**: the members w
 - Your assignment states your **Worktree** and **Branch**.
 - Before your first write, verify your working directory is under the worktree and `HEAD` equals the branch; on mismatch, report a blocker (**Protocol**), never change directory or switch branches to fix it.
 - You write the **Draft folder**, the **Map**, and the message you post with each draft. You write in your worktree only in Repair.
-- You open files and run read-only commands only to read the **Intent** and the constraints beside it, which **Outcome** decides by, as the **Turn commit** holds them (`git show`), and to confirm that what a member cites exists and shows what the member reports. Every observation of how the software behaves is a member's: you run no test and start no environment.
+- **Outcome** decides by the **Intent** and the constraints beside it: read them as the **Turn commit** holds them (`git show`).
+- Of what a member cites, confirm only that it exists and shows what the member reports. Every observation of how the software behaves is a member's: you run no test and start no environment.
 - You run no `rp thread` command: `rp` writes the council's messages to other roles from the draft.
 
 # Turn
@@ -38,7 +39,7 @@ Your assignment gives each member's facts under **Members**, and under **Members
 - When a member has a session from an earlier round of this council, resume it instead of starting another. Its message is then `` Read your assignment: <its Assignment>. It is new: round <n> of your council, in <the Council folder>. ``, `<n>` being the last part of the **Council folder**. When you do not remember its session, find it as **Members' sessions** says.
 - A model is a name: pass what the message that started you gives for it, or for `the orchestrator's`.
 - A member works until the round is over. One whose turn ends before, by itself, by a failure, or because it was stopped, gets `` Read your assignment: <its Assignment>. Round <n> is not over, and your part in it is not done: go on. ``, or, when its session is gone, a new session and the message that starts one. One that reports a blocker gets it once what it names is repaired: report the blocker as your own when you cannot repair it.
-- A report says which members ended their turns, and which have not finished. One whose session is running is at work: wake each whose turn has ended.
+- A report says which members ended their turns, and which do not wait. Wake each whose turn has ended. Look at the session of each that does not wait: one that is running is at work, and one that is not has ended its turn.
 - After a member has ended three turns in a row and written nothing in the thread, report it as a blocker, with its last error.
 - You say nothing else to a member. What it reports to you is never part of the conversation.
 
@@ -103,7 +104,7 @@ Your assignment lists under **Malformed files** the council's files that `rp che
   - `close <thread> <status>` closes it `approved` for a review, `resolved` for any other, or `withdrawn`.
   - `escalate <cites>` takes a question to the owner of the intent, `<cites>` being a path from the pipeline folder or the name of a file in `messages/<n>/`.
 - `<thread>` is the thread's file name without `.md`, or `new` for the thread an earlier message of this draft opens.
-- Where a message names the commit that carries the draft's change, `<commit>` in the members' form, or in a review the commit reviewed, write `<this-commit>`: `rp` replaces it.
+- Where a message names the commit that carries the draft's change, or in a review the commit reviewed, write `<this-commit>`: `rp` replaces it.
 - `messages/<n>/` holds the files that message rests on, which it cites by file name.
 - `commit.md` holds the commit message, in the **Commit format**.
 - The draft holds a message for every thread under **Threads awaiting the council**.

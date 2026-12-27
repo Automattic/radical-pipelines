@@ -465,8 +465,9 @@ function given(folder, round, id, talk, entries) {
     read.length && `${id === runnerOf(round.members) ? "Guardrails that already passed on the same files, which you do not run again" : "Guardrails that run once"}, and the record of each:\n${named(read)}`,
     `Once you have read this, give --read ${last} in each command, until another number comes.`].filter(Boolean).join("\n\n");
 }
-// What there is for a seat now, a member having read up to entry `read`, as text, or null when it has to wait.
-function newsFor(folder, id, read) {
+// What there is for a seat now, a member having read up to entry `read`, as text, or null when it has to wait. `late`: the
+// secretary has waited long.
+function newsFor(folder, id, read, late = false) {
   const round = readRound(folder);
   if (!round) return ENDED;
   const entries = entriesOf(folder, round), talk = talkOf(round, entries), { due } = talk;
@@ -478,20 +479,20 @@ function newsFor(folder, id, read) {
     return talk.draft && !due && round.members.every(talk.idle) && !talk.answerOf(id) ? QUIET : null;
   }
   if (due === "Confirmed") return Date.now() - statSync(entries.at(-1).path).mtimeMs < GRACE ? null : CONFIRMED;
-  if (!due) return endedIn(folder, round).length ? reportOf(folder) : null;
+  if (!due) return late || endedIn(folder, round).length ? reportOf(folder, round, entries) : null;
   const answers = talk.draft ? `\n\nAnswers: ${round.members.map((each) => `${each} ${talk.answerOf(each)}`).join(", ")}.` : "";
   return `Your step: ${due}. The next draft is draft ${talk.drafts + 1}.${answers}\n\n${talk.posts.length ? messagesText(talk.posts) : "No member wrote about this draft."}`;
 }
 // The members' state, for a secretary one of whose members ended its turn, which it is told once, or that has waited long:
-// who ended its turn, who has not finished, and how long since it last wrote a file.
-function reportOf(folder) {
-  const round = readRound(folder), entries = entriesOf(folder, round), talk = talkOf(round, entries), ended = endedIn(folder, round);
+// who ended its turn, whose wait a hook holds, and how long since each other last wrote a file.
+function reportOf(folder, round, entries) {
+  const ended = endedIn(folder, round);
   for (const id of ended) rmSync(endedPath(folder, id), { force: true });
   const lines = round.members.map((id) => {
     if (ended.includes(id)) return `${id} has ended its turn`;
-    if (talk.draft ? talk.idle(id) : talk.finished(id)) return `${id} waits`;
+    if (waitsOf(folder, id).some((path) => Date.now() - statSync(path, { throwIfNoEntry: false })?.mtimeMs <= MARK_LIFE)) return `${id} waits`;
     const own = pathsOf(folder).member(id), files = [...entries.filter(({ seat }) => seat === id).map(({ path }) => path), ...filesIn(own).map((rel) => join(own, rel))].filter((path) => existsSync(path));
-    return `${id} has not finished${files.length ? `, and last wrote ${Math.round((Date.now() - Math.max(...files.map((path) => statSync(path).mtimeMs))) / 60e3)} minutes ago` : ", and has written nothing"}`;
+    return `${id} does not wait${files.length ? `, and last wrote ${Math.round((Date.now() - Math.max(...files.map((path) => statSync(path).mtimeMs))) / 60e3)} minutes ago` : ", and has written nothing"}`;
   });
   return `Nothing for you yet. ${lines.join("; ")}. See to the members as your profile says, then run council wait again.`;
 }
@@ -521,7 +522,8 @@ const UNHELD = "There is nothing for you yet, and this wait was not held, or was
 const waitAt = (path) => { const text = textOf(path); return text === null ? null : jsonOf(text, (reason) => fail(`${path}: ${reason}`)); };
 const touch = (path) => { try { utimesSync(path, new Date(), new Date()); } catch (error) { if (error.code !== "ENOENT") throw error; } };
 const endWait = (path) => rmSync(path, { force: true });
-const endWaits = (folder, id) => { const at = join(folder, "waits", id); if (existsSync(at)) for (const name of readdirSync(at)) if (name.endsWith(".json")) endWait(join(at, name)); };
+const waitsOf = (folder, id) => { const at = join(folder, "waits", id); return existsSync(at) ? readdirSync(at).filter((name) => name.endsWith(".json")).map((name) => join(at, name)) : []; };
+const endWaits = (folder, id) => waitsOf(folder, id).forEach(endWait);
 
 // What `text`, a shell command's output, becomes: when it holds the mark of a wait nobody holds yet, the promise of the
 // text with what came for the seat in the mark's place; else null. Null too when `gone()` says that nobody waits for the
@@ -544,7 +546,7 @@ export async function hold(text, { gone = () => false, limit = HOLD, report = RE
       if (!wait) return null;
       if (gone()) { endWait(path); return null; }
       touch(path);
-      const waited = Date.now() - since, news = newsFor(folder, seat, wait.read) ?? (seat === SECRETARY && waited >= report ? reportOf(folder) : waited >= limit ? AGAIN : null);
+      const waited = Date.now() - since, news = newsFor(folder, seat, wait.read, waited >= report) ?? (waited >= limit ? AGAIN : null);
       if (news) { endWait(path); return replaced(news); }
       await new Promise((done) => { setTimeout(done, poll); });
     }

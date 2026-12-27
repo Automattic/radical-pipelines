@@ -18,8 +18,7 @@ export const TURN_EVENTS = ["started", "succeeded", "failed", "interrupted"].map
 /**
  * The waits of one location.
  *
- * @param {(sessionID: string) => Promise<string>} firstMessage The text of
- *   the message that started a session.
+ * @param {ReturnType<typeof sessionsOf>} sessions
  * @returns {{
  *   onResult: (event: object) => Promise<void>,
  *   onTurn: (event: { type: string, data: { sessionID: string } }) => Promise<void>,
@@ -28,7 +27,7 @@ export const TURN_EVENTS = ["started", "succeeded", "failed", "interrupted"].map
  *   `TURN_EVENTS`, records a member's turn, and ends the waits of a session
  *   whose turn was interrupted; and `end` ends every wait.
  */
-export function councilWaits(firstMessage) {
+export function councilWaits(sessions) {
   const waits = new Map();
   const stop = (wait) => {
     wait.gone = true;
@@ -61,7 +60,11 @@ export function councilWaits(firstMessage) {
       if (type === "session.execution.interrupted") {
         waits.get(sessionID)?.forEach(stop);
       }
-      memberTurn(await firstMessage(sessionID), type !== "session.execution.started");
+      const message = await sessions.firstMessage(sessionID);
+      // The result of a subagent it left running continues its turn.
+      if (message && !(type === "session.execution.succeeded" && (await sessions.runsBelow(sessionID)))) {
+        memberTurn(message, type !== "session.execution.started");
+      }
     },
     end() {
       waits.forEach((held) => held.forEach(stop));
@@ -70,26 +73,40 @@ export function councilWaits(firstMessage) {
 }
 
 /**
- * Read the text of the message that started a session of one location.
+ * Read what `councilWaits` asks of the sessions of one location.
  *
  * The plugin runs once per location and each run sees the events of every
  * session, so each takes only its own sessions': two that recorded the same
  * turns could do it out of order.
  *
- * @param {{ baseURL: string, password: string } | null} server A server
- *   resolved by `resolveServer`.
+ * @param {() => { baseURL: string, password: string } | null} server Gives
+ *   the server, as `resolveServer` does.
  * @param {string} directory The location's directory.
- * @param {string} sessionID The session to read.
  * @param {(url: URL, init: object) => Promise<{status: number, body: *}>} [requestFn]
  *   Injectable request function, forwarded to `requestServer`.
- * @returns {Promise<string>} The text, or an empty one when the session is
- *   of another location or cannot be read.
+ * @returns {{
+ *   firstMessage: (sessionID: string) => Promise<string>,
+ *   runsBelow: (sessionID: string) => Promise<boolean>,
+ * }} `firstMessage` gives the text of the message that started a session, or
+ *   an empty one when the session is of another location or cannot be read;
+ *   `runsBelow`, whether a session it started is running.
  */
-export async function readFirstMessage(server, directory, sessionID, requestFn) {
-  const read = async (path) => (server ? (await requestServer(server, "GET", `/api/session/${sessionID}${path}`, undefined, requestFn)).body?.data : undefined);
-  if ((await read(""))?.location?.directory !== directory) {
-    return "";
-  }
-  const text = (await read("/message?order=asc&limit=20"))?.find?.(({ type }) => type === "user")?.text;
-  return typeof text === "string" ? text : "";
+export function sessionsOf(server, directory, requestFn) {
+  const read = async (path) => {
+    const at = server();
+    return at ? (await requestServer(at, "GET", `/api/session${path}`, undefined, requestFn)).body?.data : undefined;
+  };
+  return {
+    async firstMessage(sessionID) {
+      if ((await read(`/${sessionID}`))?.location?.directory !== directory) {
+        return "";
+      }
+      const text = (await read(`/${sessionID}/message?order=asc&limit=20`))?.find?.(({ type }) => type === "user")?.text;
+      return typeof text === "string" ? text : "";
+    },
+    async runsBelow(sessionID) {
+      const active = (await read("/active")) ?? {};
+      return ((await read(`?parentID=${sessionID}&limit=100`)) ?? []).some(({ id }) => id in active);
+    },
+  };
 }

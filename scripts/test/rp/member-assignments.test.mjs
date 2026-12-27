@@ -37,7 +37,8 @@ describe("the assignment of a member of a council", () => {
     for (const id of ["a", "b"]) {
       const { worktree, member: named, profile } = wakeOf(lines, `spec-producer-${id}`), text = assignmentOf(lines, `spec-producer-${id}`), own = join(councilFolder("spec-producer"), "members", id);
       assert.deepEqual([worktree, named, profile], [worktreeAt(`demo-spec-${id}`), id, "spec-producer"]);
-      has(text, ...[INTENT, "0-intent/constraint-1.md", answered, awaiting, SPEC].map((path) => join(worktree, PIPELINE, path)), join(own, "spec.md"), `Use ${worktree}.`, head(), `council post ${councilFolder("spec-producer")} --role spec-producer-${id} `);
+      has(text, ...[INTENT, "0-intent/constraint-1.md", answered, awaiting, SPEC].map((path) => join(worktree, PIPELINE, path)), own, `Use ${worktree}.`, head(), `council post ${councilFolder("spec-producer")} --role spec-producer-${id} `);
+      lacks(text, join(own, "spec.md"));
       assert.equal(text.includes("Look at a first."), id === "a");
     }
   });
@@ -49,6 +50,7 @@ describe("the assignment of a member of a council", () => {
     for (const [id, model] of [["a", "Model: the orchestrator's\n"], ["b", "Model: other\n- Subagent model: tiny\n"]]) {
       const { worktree, assignment } = wakeOf(lines, `spec-producer-${id}`);
       has(text, `### ${id}\n\n- Instance name: demo spec-producer ${id}\n- Profile: spec-producer\n- ${model}- Worktree: ${worktree}\n- Assignment: ${assignment}\n- Folder: ${join(folder, "members", id)}\n`);
+      has(assignmentOf(lines, `spec-producer-${id}`), join(folder, "members", id, "spec.md"));
     }
     assert.deepEqual(wakeOf(lines, "spec-producer-secretary").resources, []);
   });

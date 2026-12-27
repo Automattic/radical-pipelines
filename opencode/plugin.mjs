@@ -15,7 +15,7 @@ import { resolveServer } from "./client.mjs";
 import { onContext } from "./resupply.mjs";
 import { SKILLS_SOURCE_DIR, readSkillDirectory } from "./skills.mjs";
 import { PLUGIN_ID } from "./version.mjs";
-import { TURN_EVENTS, councilWaits, readFirstMessage } from "./waiting.mjs";
+import { TURN_EVENTS, councilWaits, sessionsOf } from "./waiting.mjs";
 
 /**
  * The RP opencode plugin's `setup` function, run once per directory scope.
@@ -66,7 +66,7 @@ async function setup(ctx, deps = {}) {
     )
     .catch(() => undefined);
 
-  const waits = councilWaits((sessionID) => readFirstMessage(resolveServer({ env, readServiceRecord }), ctx.location?.directory, sessionID, requestFn));
+  const waits = councilWaits(sessionsOf(() => resolveServer({ env, readServiceRecord }), ctx.location?.directory, requestFn));
   const turns = new AbortController();
   const waiting = await Promise.resolve()
     .then(() => ctx.tool.hook("execute.after", waits.onResult))
@@ -109,7 +109,7 @@ export {
   resolveAgentsTargetDir,
 } from "./agents.mjs";
 
-export { TURN_EVENTS, councilWaits, readFirstMessage } from "./waiting.mjs";
+export { TURN_EVENTS, councilWaits, sessionsOf } from "./waiting.mjs";
 
 export {
   readPackageVersion,

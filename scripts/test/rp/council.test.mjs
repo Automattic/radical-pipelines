@@ -486,8 +486,9 @@ describe("waiting", () => {
 
   it("gives the secretary its step, and how the members are when nothing comes for long", async () => {
     const folder = round(POSITIONS.slice(0, 3)), printed = await command("wait", folder, "secretary");
+    await command("wait", folder, "a");
     const report = await hold(printed, { ...fast, report: 20 });
-    assert.match(report, /^Nothing for you yet\. a waits; b has not finished, and last wrote 0 minutes ago\. See to the members/);
+    assert.match(report, /^Nothing for you yet\. a waits; b does not wait, and last wrote 0 minutes ago\. See to the members/);
     const result = hold(await command("wait", folder, "secretary"), fast);
     await command("wait", folder, "b");
     assert.match(await result, /^Your step: Merge/);
@@ -496,6 +497,7 @@ describe("waiting", () => {
   it("tells the secretary once that a member ended its turn, before a step alone, and never once the draft is confirmed", async () => {
     const start = (folder, id) => { put(join(folder, "../rp/spec-producer.md"), `- Your folder: ${folder}/members/${id}\n`); return `Read your assignment: ${join(folder, "../rp/spec-producer.md")}.`; };
     const folder = round(POSITIONS.slice(0, 3));
+    await command("wait", folder, "a");
     memberTurn(start(folder, "b"), true);
     await takes(/^Nothing for you yet\. a waits; b has ended its turn\. See to the members/, "wait", folder, "secretary");
     await takes(/rp-council-wait/, "wait", folder, "secretary");
@@ -505,6 +507,20 @@ describe("waiting", () => {
     const done = round([...POSITIONS, DRAFT]);
     for (const id of ["a", "b"]) { reads(done, id, 5); await command("confirm", done, id); memberTurn(start(done, id), true); }
     await takes(/rp-council-wait/, "wait", done, "secretary");
+  });
+
+  it("tells a secretary that has waited long which member does not wait, its last answer aside, and nothing once the draft is confirmed", async () => {
+    const folder = round([...POSITIONS, DRAFT]), late = { ...fast, report: 0 };
+    for (const id of ["a", "b"]) reads(folder, id, 5);
+    await hold(await command("wait", folder, "a"), { ...fast, limit: 0 });
+    await command("confirm", folder, "b");
+    assert.match(await hold(await command("wait", folder, "secretary"), late), /^Nothing for you yet\. a does not wait, and last wrote 0 minutes ago; b waits\./);
+    await command("confirm", folder, "a");
+    let stopped = false;
+    const result = hold(await command("wait", folder, "secretary"), { ...late, gone: () => stopped });
+    await new Promise((done) => setTimeout(done, 40));
+    stopped = true;
+    assert.equal(await result, null);
   });
 
   it("holds nothing without a mark, for a mark already held or ended, for one a minute old, and once nobody waits for the result", async () => {

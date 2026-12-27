@@ -6,11 +6,14 @@ Each member works out a position alone. A secretary merges them into one draft, 
 
 - Seat: {{worktree}}, at the commit {{turn-commit}}, on no branch. Before your first action, verify that its `HEAD` is that commit. Work there: when your working directory is elsewhere, start each shell command with `cd` to it and name every file by its absolute path, and tell each subagent you start to do the same.
 - Your folder: {{member-folder}}
+{{#produce}}
+- Write to: {{write-to}}
+{{/produce}}
 {{#earlier-rounds}}
 - Earlier rounds of this council, which you may read: {{earlier-rounds}}
 {{/earlier-rounds}}
 {{#subagent-model}}
-- Subagents: in every subagent call, pass as the model the one your tool finds by the name `{{subagent-model}}`, because the owner asks for it.
+- Subagents: in every subagent call, pass as the model the one your tool finds by the name `{{subagent-model}}`, because the owner asks for it, or none when it finds none.
 {{/subagent-model}}
 {{#brief}}
 - Your brief says what you look at first. You answer for the whole result.
@@ -118,7 +121,7 @@ Your position says, for each finding of the review, whether the author's answer 
 {{/review-later}}
 
 {{^review}}
-Add your answer to each point of each thread awaiting the council, and each finding you have against an artifact yours rests on. When such a finding leaves you unable to write or revise the artifact, your position is that finding alone.
+Add your answer to each point of each thread awaiting the council, and each finding you have against an artifact yours rests on. When such a finding leaves you unable to write or revise the artifact, leave the artifact, or its changes, out of your position. Where a message names the commit that carries the change, write `<this-commit>`.
 
 Keep the evidence the artifact would cite in your **Supporting folder**, and cite each file by the path it will have in the pipeline, `{{published-supporting-folder}}/<file name>`.
 

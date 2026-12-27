@@ -46,10 +46,12 @@
 {{malformed-files}}
 
 {{/malformed-files}}
+{{^council}}
 ## Write to
 
 {{write-to}}
 
+{{/council}}
 ## Guardrails
 
 {{guardrails}}

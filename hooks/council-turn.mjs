@@ -9,6 +9,9 @@ import { memberTurn } from "../skills/radical-pipelines/scripts/council.mjs";
 const event = JSON.parse(readFileSync(0, "utf8")), id = event.hook_event_name === "PostToolUse" ? event.tool_input?.task_id : event.agent_id;
 const transcript = join(event.transcript_path.replace(/\.jsonl$/, ""), "subagents", `agent-${id}.jsonl`);
 if (id && existsSync(transcript)) {
-  const first = readFileSync(transcript, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).find(({ type }) => type === "user")?.message.content;
-  memberTurn(typeof first === "string" ? first : first?.find(({ type }) => type === "text")?.text ?? "", event.hook_event_name !== "SubagentStart");
+  let first;
+  // The tool may still be writing the last line.
+  for (const line of readFileSync(transcript, "utf8").split("\n")) if ((first = JSON.parse(line)).type === "user") break;
+  const { content } = first.message;
+  memberTurn(typeof content === "string" ? content : content.find(({ type }) => type === "text")?.text ?? "", event.hook_event_name !== "SubagentStart");
 }

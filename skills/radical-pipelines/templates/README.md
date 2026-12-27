@@ -52,7 +52,7 @@ A reviewer's templates also use `review-base`, and its later-turn template:
 - `artifact`: in a Respond turn, the council's artifact as it stands, in the role's worktree; otherwise empty.
 - `respond`, `review`, `review-first`, `review-later`: flags, true for the turn of the council's role: a Respond turn, any turn of the reviewer, its first, and a later one.
 
-`council-member.md` also uses `produce`, as above, and:
+`council-member.md` also uses `produce` and `write-to`, as above, and:
 
 - `other-members`: the ids of the other members, in the council's order, as one text.
 - `member-folder`: the member's own folder in the council folder.

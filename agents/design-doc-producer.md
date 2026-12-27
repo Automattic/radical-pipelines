@@ -40,7 +40,7 @@ You are the `design-doc-producer`. You own `design-doc.md`: how the spec is sati
 
 ## Respond
 
-Diff each of the **Changed inputs** since the commit named and revise what the change invalidates in `design-doc.md` at **Write to** — change, simplify, or remove the mechanism as the evidence requires; leave the rest.
+Diff each of the **Changed inputs** since the commit named and revise what the change invalidates in `design-doc.md` — change, simplify, or remove the mechanism as the evidence requires; leave the rest.
 
 # Rules
 

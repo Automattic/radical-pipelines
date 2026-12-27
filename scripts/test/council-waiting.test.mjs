@@ -77,10 +77,12 @@ const held = (stdout) => { const { seat, token } = JSON.parse(stdout.match(/\[rp
 
 describe("the opencode plugin's hook", () => {
   const eventOf = (text, fields = {}) => ({ tool: "shell", sessionID: "ses_1", status: "completed", result: { content: [{ type: "text", text }] }, ...fields });
-  async function plugin(messages = {}) {
+  async function plugin(messages = {}, running = {}) {
     const fake = createFakeCtx();
     fake.ctx.location = { directory: "/here" };
-    const requestFn = async ({ pathname }) => {
+    const requestFn = async ({ pathname, searchParams }) => {
+      if (pathname === "/api/session/active") return { status: 200, body: { data: running } };
+      if (searchParams.has("parentID")) return { status: 200, body: { data: [{ id: `child_of_${searchParams.get("parentID")}` }] } };
       const [, , , id, list] = pathname.split("/"), directory = id === "ses_elsewhere" ? "/there" : "/here";
       return { status: 200, body: { data: list ? [{ type: "agent" }, { type: "user", text: messages[id] ?? "Hello." }] : { id, location: { directory } } } };
     };
@@ -132,6 +134,21 @@ describe("the opencode plugin's hook", () => {
       await until(() => !existsSync(join(folder, "ended/b")));
       await cleanup();
     });
+
+  test("takes a member that waits for a subagent it started as at work, until its turn ends with none running", async () => {
+    const running = { child_of_ses_b: { type: "running" } }, { fake, cleanup } = await plugin({ ses_b: firstMessage("b") }, running);
+    fake.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_b" } });
+    await pause(200);
+    assert.ok(!existsSync(join(folder, "ended/b")));
+    fake.emit({ type: "session.execution.failed", data: { sessionID: "ses_b" } });
+    await until(() => existsSync(join(folder, "ended/b")));
+    fake.emit({ type: "session.execution.started", data: { sessionID: "ses_b" } });
+    await until(() => !existsSync(join(folder, "ended/b")));
+    delete running.child_of_ses_b;
+    fake.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_b" } });
+    await until(() => existsSync(join(folder, "ended/b")));
+    await cleanup();
+  });
 
   test("ends the wait of an interrupted session alone, and every wait with the location", async () => {
     const { fake, after, cleanup } = await plugin();
@@ -203,7 +220,7 @@ describe("the Claude Code plugin's hook", () => {
     const transcript = () => join(base, "session.jsonl");
     const agent = (id, content) => {
       mkdirSync(join(base, "session/subagents"), { recursive: true });
-      writeFileSync(join(base, `session/subagents/agent-${id}.jsonl`), `${[{ type: "attachment" }, { type: "user", message: { content } }, { type: "user", message: { content: "Go on." } }].map((line) => JSON.stringify(line)).join("\n")}\n`);
+      writeFileSync(join(base, `session/subagents/agent-${id}.jsonl`), `${[{ type: "attachment" }, { type: "user", message: { content } }, { type: "user", message: { content: "Go on." } }].map((line) => JSON.stringify(line)).join("\n")}\n{"type":"assis`);
     };
     const run = async (name, fields) => {
       const hook = name === "PostToolUse" ? HOOKS.PostToolUse.find(({ matcher }) => matcher === "TaskStop") : HOOKS[name][0];

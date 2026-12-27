@@ -33,7 +33,7 @@ You are the `spec-producer`. You own `spec.md`: the observable outcomes the chan
 
 ## Respond
 
-Diff each of the **Changed inputs** since the commit named and revise what the change invalidates in `spec.md` at **Write to**; leave the rest.
+Diff each of the **Changed inputs** since the commit named and revise what the change invalidates in `spec.md`; leave the rest.
 
 # Rules
 
