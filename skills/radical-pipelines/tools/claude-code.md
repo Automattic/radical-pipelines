@@ -22,6 +22,8 @@ Each of your subagents has its transcript at `~/.claude/projects/<project>/<sess
 
 When a role finishes, you receive its completion notification carrying its final reply, which is its report. A notification that names an error is a failure.
 
+Without that notification, look at the last line of its transcript whose `type` is `user` or `assistant`. The role has ended its turn when that line is an `assistant` one whose `stop_reason` is neither `tool_use` nor empty, or holds `[Request interrupted by user`; otherwise it is at work.
+
 ## Stop
 
 Stop a running role with `TaskStop` and its agent ID; its transcript stays. A finished role has nothing to stop. Find a council's member, which its secretary started, by the path of its assignment, as after a compaction.

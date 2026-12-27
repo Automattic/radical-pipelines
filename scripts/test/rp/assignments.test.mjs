@@ -88,7 +88,7 @@ describe("assignments", () => {
       const { path, values, model } = assign("design-doc-producer");
       const at = realpathSync(root);
       assert.equal(path, git(root, "rev-parse", "--path-format=absolute", "--git-path", "rp/design-doc-producer.md").trim());
-      assert.deepEqual([values.template, values.mode, flagsOf(values)], [["design-doc-producer"], ["Produce"], ["produce"]]);
+      assert.deepEqual([values.template, values.mode, flagsOf(values), values["alone role"]], [["design-doc-producer"], ["Produce"], ["produce"], ["design-doc-producer"]]);
       assert.deepEqual([values.worktree, values.branch, values["turn-commit"], values.member], [[at], ["demo"], [tip], []]);
       assert.deepEqual(values["supporting-folder"], [`${in_(at, "2-design-doc/design-doc")}/`]);
       assert.deepEqual([values.intent, values.spec], [[in_(at, INTENT)], [in_(at, SPEC)]]);
@@ -103,7 +103,7 @@ describe("assignments", () => {
       write("0-intent/constraint-1.md", later(NOTES));
       commitAll("constraint");
       const first = assign("implementer").values;
-      assert.deepEqual([first.template, first.mode, flagsOf(first)], [["implementer"], ["Implement"], ["implement"]]);
+      assert.deepEqual([first.template, first.mode, flagsOf(first), first["alone role"]], [["implementer"], ["Implement"], ["implement"], undefined]);
       write(NOTES, withFrontmatter({ status: "done" }, "\n# Notes\n"));
       land(NOTES);
       const notesChanged = git(root, "log", "-1", "--format=%H", "--", P(NOTES)).trim();
@@ -175,7 +175,7 @@ describe("assignments", () => {
       commitAll("answered");
       const { values } = assign("spec-producer");
       const at = realpathSync(root);
-      assert.deepEqual([values.mode, values["changed-inputs"].map((line) => line.split(" — ")[0]), values["owner-answers"]], [["Respond"], [in_(at, answered)], [in_(at, answered)]]);
+      assert.deepEqual([values.mode, values["changed-inputs"].map((line) => line.split(" — ")[0]), values["owner-answers"], values["alone role"]], [["Respond"], [in_(at, answered)], [in_(at, answered)], ["spec-producer"]]);
       landRole("spec-producer");
       assert.deepEqual(JSON.parse(read(`certification/${SPEC}.json`)).inputs.map((pin) => pin.split("@")[0]), [INTENT, answered]);
       assert.equal(runWith(ECHO, ["check", abs(PIPELINE)]).stdout.split("\n")[0], "frontier produce design-doc");

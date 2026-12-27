@@ -88,25 +88,28 @@ export function councilWaits(sessions) {
  *   firstMessage: (sessionID: string) => Promise<string>,
  *   runsBelow: (sessionID: string) => Promise<boolean>,
  * }} `firstMessage` gives the text of the message that started a session, or
- *   an empty one when the session is of another location or cannot be read;
- *   `runsBelow`, whether a session it started is running.
+ *   an empty one when the session is of another location; `runsBelow`, whether
+ *   a session it started is running. Both throw when the server does not tell.
  */
 export function sessionsOf(server, directory, requestFn) {
   const read = async (path) => {
-    const at = server();
-    return at ? (await requestServer(at, "GET", `/api/session${path}`, undefined, requestFn)).body?.data : undefined;
+    const at = server(), { status, body } = at ? await requestServer(at, "GET", `/api/session${path}`, undefined, requestFn) : {};
+    if (status !== 200 || !body?.data) {
+      throw new Error(`cannot read /api/session${path}`);
+    }
+    return body.data;
   };
   return {
     async firstMessage(sessionID) {
-      if ((await read(`/${sessionID}`))?.location?.directory !== directory) {
+      if ((await read(`/${sessionID}`)).location?.directory !== directory) {
         return "";
       }
-      const text = (await read(`/${sessionID}/message?order=asc&limit=20`))?.find?.(({ type }) => type === "user")?.text;
+      const text = (await read(`/${sessionID}/message?order=asc&limit=20`)).find(({ type }) => type === "user")?.text;
       return typeof text === "string" ? text : "";
     },
     async runsBelow(sessionID) {
-      const active = (await read("/active")) ?? {};
-      return ((await read(`?parentID=${sessionID}&limit=100`)) ?? []).some(({ id }) => id in active);
+      const active = await read("/active");
+      return (await read(`?parentID=${sessionID}&limit=100`)).some(({ id }) => id in active);
     },
   };
 }

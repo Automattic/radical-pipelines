@@ -77,10 +77,11 @@ const held = (stdout) => { const { seat, token } = JSON.parse(stdout.match(/\[rp
 
 describe("the opencode plugin's hook", () => {
   const eventOf = (text, fields = {}) => ({ tool: "shell", sessionID: "ses_1", status: "completed", result: { content: [{ type: "text", text }] }, ...fields });
-  async function plugin(messages = {}, running = {}) {
+  async function plugin(messages = {}, running = {}, unread = new Set()) {
     const fake = createFakeCtx();
     fake.ctx.location = { directory: "/here" };
     const requestFn = async ({ pathname, searchParams }) => {
+      if (unread.has(searchParams.has("parentID") ? "children" : pathname)) return { status: 503, body: { error: "unavailable" } };
       if (pathname === "/api/session/active") return { status: 200, body: { data: running } };
       if (searchParams.has("parentID")) return { status: 200, body: { data: [{ id: `child_of_${searchParams.get("parentID")}` }] } };
       const [, , , id, list] = pathname.split("/"), directory = id === "ses_elsewhere" ? "/there" : "/here";
@@ -145,6 +146,20 @@ describe("the opencode plugin's hook", () => {
     fake.emit({ type: "session.execution.started", data: { sessionID: "ses_b" } });
     await until(() => !existsSync(join(folder, "ended/b")));
     delete running.child_of_ses_b;
+    fake.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_b" } });
+    await until(() => existsSync(join(folder, "ended/b")));
+    await cleanup();
+  });
+
+  test("records no end of a member while the server does not tell whether a subagent it started is running", async () => {
+    const unread = new Set(), { fake, cleanup } = await plugin({ ses_b: firstMessage("b") }, {}, unread);
+    for (const path of ["/api/session/active", "children"]) {
+      unread.add(path);
+      fake.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_b" } });
+      await pause(200);
+      assert.ok(!existsSync(join(folder, "ended/b")));
+      unread.clear();
+    }
     fake.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_b" } });
     await until(() => existsSync(join(folder, "ended/b")));
     await cleanup();
