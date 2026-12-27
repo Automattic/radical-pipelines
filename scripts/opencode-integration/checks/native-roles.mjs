@@ -179,7 +179,7 @@ export async function run(ctx) {
     const text = `Read your assignment: ${assignment}. ${nativeToolPrompt("shell", { command: "pwd" }, nonce())}`;
     await request(server, "POST", `/api/session/${late}/prompt`, { text });
     const report = await pollToolResult(server, secretary.id, told, { label: "the members' state" });
-    assert.match(report.text, /^Nothing for you yet\. a waits; b has ended its turn\./);
+    assert.match(report.text, /^Nothing for you yet\. a does not wait.*; b has ended its turn\./);
 
     const waiting = await start(secretary, "secretary");
     await until(() => holds("secretary"), "the plugin holds the secretary's wait");
