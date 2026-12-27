@@ -7,10 +7,10 @@ Read-only. The owner wants to know where things stand: one pipeline, or everythi
 3. Render, per pipeline, from the check and the tree:
    - pipeline slug, branch, live or merged;
    - origins: issue; starts-from or re-attempts;
-   - configuration: target phase, lanes;
-   - per phase: missing · stale · fresh, and whether it is complete, with each production lane's candidate;
+   - configuration: target phase, each council's members;
+   - per phase: missing · stale · fresh, and whether it is complete;
    - open threads and the role each awaits; pending escalations;
-   - each review lane: approved and fresh, or not;
+   - the review: approved and fresh, or not;
    - the frontier.
 4. For an issue, render it as the root of a plain-text tree (`├`, `└`, `│`, `─`) whose pipeline nodes follow their starts-from and re-attempts origins. Append `[merged]` to every merged pipeline.
 

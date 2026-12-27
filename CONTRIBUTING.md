@@ -26,6 +26,14 @@ npm run test:opencode-unit # the opencode plugin (`scripts/test/opencode/`)
 npm run test:release # the release tooling (changeset validator, version-sync flow, CI workflow)
 ```
 
+To prove that a pipeline whose councils have one member each still runs as v4 ran it, run the equivalence test alone:
+
+```bash
+node --test scripts/test/rp/equivalence.test.mjs
+```
+
+It compares v4, frozen in `scripts/test/rp/v4/`, with the working tree. A difference you intend goes in its table of replacements; delete the test and `v4/` when one-member behavior changes on purpose.
+
 ### The opencode integration suite
 
 ```bash
@@ -72,6 +80,7 @@ A changeset is required when a PR changes any **release-relevant** path. These a
 - `agents/**`
 - `.claude-plugin/**`
 - `opencode/**`
+- `hooks/**`
 - the **root** `package.json` (the pattern is anchored — nested `package.json` files do not match)
 - `README.md`
 
@@ -279,6 +288,11 @@ Optional:
 10. **Per-spawn model selection** — spawning accepts a tool-native model value, which the mechanics file resolves from a model name of the **Models** convention.
 11. **Delegation by roles** — a role can spawn its own subagents for bounded work.
 
+For councils of several members:
+
+12. **Two more levels of subagents** — a secretary starts the members and receives their turn-end notices, and each member can start its own subagents.
+13. **A hook that can hold a command's result** — it runs after a shell command, may take hours, and replaces the result the model sees. It calls `hold` (`skills/radical-pipelines/scripts/council.mjs` § WAITING). `hooks/` does it for Claude Code and `opencode/waiting.mjs` for opencode.
+
 The mechanics file prefers the tool's native primitives and surfaces any prerequisite the owner must meet, as **Setup actions** the orchestrator checks before the first run.
 
-**opencode** is the second realized tool. Its mechanics file is `skills/radical-pipelines/tools/opencode.md`, and it drives roles through opencode's own `subagent` tool, `opencode api`, and automations. opencode also ships a packaging artifact — the zero-dependency plugin under `opencode/`, entered through `opencode/plugin.mjs` — for the two gaps opencode has no native primitive for: re-supplying the skill after compaction, and registering the agent profiles as subagents. `plugin.mjs` holds `setup`; each concern (skill registration, re-supply, agent profiles, the server client, the version) is a module beside it. [docs/opencode-plugin.md](./docs/opencode-plugin.md) documents both and the gaps accepted.
+**opencode** is the second realized tool. Its mechanics file is `skills/radical-pipelines/tools/opencode.md`, and it drives roles through opencode's own `subagent` tool, `opencode api`, and automations. opencode also ships a packaging artifact — the zero-dependency plugin under `opencode/`, entered through `opencode/plugin.mjs` — for the three gaps opencode has no native primitive for: re-supplying the skill after compaction, registering the agent profiles as subagents, and holding the wait of a council's seats. `plugin.mjs` holds `setup`; each concern (skill registration, re-supply, agent profiles, waiting, the server client, the version) is a module beside it. [docs/opencode-plugin.md](./docs/opencode-plugin.md) documents them and the gaps accepted.

@@ -28,7 +28,7 @@ The pipeline branch as a template over `<pipeline slug>`.
 
 ### Worktree folder root (required)
 
-The root holding one worktree per branch, at `<root>/<branch>`: the pipeline's and each lane's, which `rp` creates and removes. Suggested: `.worktrees/`. Check the location rule in `tools/<tool>.md` (for example, that the root must be inside the repository).
+The root holding the worktrees that `rp` creates and removes, the pipeline's, the review's, and each council member's, and the councils' folders. Suggested: `.worktrees/`. Check the location rule in `tools/<tool>.md` (for example, that the root must be inside the repository).
 
 ### Pipelines folder root (optional)
 
@@ -106,7 +106,7 @@ The pull request title and description template, required sections, style, and a
 
 ### Guardrails (optional)
 
-Checks and judgment rules the project's work must satisfy. Offer to inspect the project and test each rule. Capture each as `guardrails.md` defines it.
+Checks and judgment rules the project's work must satisfy. Offer to inspect the project and test each rule. Capture each as `guardrails.md` defines it, and propose the mark `once` for each check that its § Checks that run once lets a project mark.
 
 ### Resources (optional)
 
@@ -116,13 +116,13 @@ Offer to inspect the project. Capture each as `resources.md` defines it.
 
 Show `lifecycle-hooks.md` § Hook points. Capture instructions for each hook the owner selects.
 
-### Lanes (optional)
+### Councils (optional)
 
-Defaults for each profile's lanes (`lanes.md`). Propose two `reviewer` lanes without a brief, `default` and a second one.
+Defaults for each council's members (`councils.md`). Propose two `reviewer` members without a brief, each named after its model. Tell the owner what the order of the members decides.
 
 ### Models (optional)
 
-Defaults for each profile's and lane's models (`models.md`). Propose models from different providers for the two `reviewer` lanes.
+Defaults for each profile's and member's models, and for the `secretary`'s (`models.md`). Propose models from different providers for the two `reviewer` members. Tell the owner which subagent models the active tool cannot give a role (`tools/<tool>.md` § Models).
 
 ### Health monitoring (optional)
 
@@ -136,7 +136,7 @@ Write each value and text as the owner gave it. When a guardrail, resource, comm
 
 1. Show the proposed changes and get the owner's confirmation. When `.rp.md` exists, offer to overwrite or merge/append it and follow the owner's choice.
 2. Resolve every required answer before writing a complete file. With unresolved answers, stop or, only when the owner requests a draft, mark each unresolved fact in an incomplete file.
-3. On the artifact base branch, write `.rp.md`: the frontmatter `conventions: 8`, then the conventions.
+3. On the artifact base branch, write `.rp.md`: the frontmatter `conventions: 9`, then the conventions.
 4. With permission, append the worktree folder root's entry to `.gitignore`.
 5. Commit the approved `.rp.md` on that branch, co-committing `.gitignore` when changed. In `artifacts-in-fork`, remind the owner that both changes stay in the fork.
 6. Report whether `.rp.md` was created or updated and whether setup is complete.

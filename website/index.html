@@ -94,7 +94,7 @@
               <span class="grad">pipelines of them</span>.
             </h1>
             <p class="lede">
-              One task, five phases, one agent answering for each artifact. Every
+              One task, five phases, one role answering for each artifact. Every
               phase writes a file you can read, fix, and re-run from.
             </p>
             <div class="hero-actions">
@@ -105,7 +105,7 @@
             </div>
             <ul class="hero-stats">
               <li><strong>5</strong><span>phases</span></li>
-              <li><strong>4</strong><span>agent profiles</span></li>
+              <li><strong>5</strong><span>agent profiles</span></li>
               <li><strong>2</strong><span>CLIs supported</span></li>
             </ul>
           </div>
@@ -121,7 +121,7 @@
 <span class="file done">./1-spec/spec.md</span>
 <span class="file done">./2-design-doc/design-doc.md</span>
 <span class="file done">./3-implementation/notes.md</span>
-<span class="file active">./threads/1-reviewer-default-implementer-implementation.md</span>
+<span class="file active">./threads/1-reviewer-implementer-implementation.md</span>
 <span class="cmd2">$ git log --oneline .</span>
 <span class="log">a1b2c3d  Open review thread (reviewer)</span>
 <span class="log">e4f5g6h  Fix the checkout total (implementer)</span>
@@ -188,7 +188,7 @@
             </div>
             <div class="prop">
               <h4>Redundancy where it pays</h4>
-              <p>Parallel lanes on different models write the spec and design doc. Several reviewers judge the change. Set once per project.</p>
+              <p>Councils of agents on different models agree on the spec, the design doc, and the review. Set once per project.</p>
             </div>
           </div>
         </div>
@@ -227,7 +227,7 @@
             Reconstructed log of a pipeline run, sped up. Each agent commits the
             artifact it owns, and a reviewer who never saw the discussion judges
             the finished change against the intent. Pushback lives in thread files
-            (<code>threads/1-reviewer-default-…</code>), so the team can see what
+            (<code>threads/1-reviewer-…</code>), so the team can see what
             got pushed back on and why.
             <a class="caption-link" href="https://github.com/Automattic/radical-pipelines#claude-code-plugin-install" target="_blank" rel="noopener">Run it yourself →</a>
           </p>

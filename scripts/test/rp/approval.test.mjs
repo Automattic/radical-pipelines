@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { DESIGN, INTENT, NOTES, P, SPEC, abs, approve, check, commitAll, configure, certifyAt, frontier, git, later, pipeline, read, root, rp, run, thread, REVIEW, useRepo, withFrontmatter, write, writeFile } from "./fixture.mjs";
 
 const head = () => git(root, "rev-parse", "HEAD").trim();
-const review = () => check().reviews[0];
+const review = () => check().review;
 // A file whose edit sits among repeated lines: `}` closes every function.
 const FUNCTIONS = (body = {}) => ["function a() {", `  ${body.a ?? "return 1;"}`, "}", "", "function b() {", `  ${body.b ?? "return 1;"}`, "}", "", "function c() {", `  ${body.c ?? "return 1;"}`, "}", ""].join("\n");
 function onBase(change) {
@@ -22,7 +22,7 @@ function approvedEdit() {
   writeFile("src/f.js", FUNCTIONS({ b: "return 2;" }));
   commitAll("edit b");
   approve();
-  assert.deepEqual(review(), { lane: "default", approved: true });
+  assert.deepEqual(review(), { approved: true });
 }
 
 describe("approval freshness", () => {
@@ -31,10 +31,10 @@ describe("approval freshness", () => {
   it("is fresh when the approved commit is the tip", () => {
     pipeline(3);
     const tip = head();
-    thread({ status: "approved", ...REVIEW(), messages: [["reviewer-default", tip]] });
-    certifyAt(tip, "threads/1-reviewer-default-implementer-implementation.md");
+    thread({ status: "approved", ...REVIEW, messages: [["reviewer", tip]] });
+    certifyAt(tip, "threads/1-reviewer-implementer-implementation.md");
     assert.equal(check().tip, tip);
-    assert.deepEqual(review(), { lane: "default", approved: true });
+    assert.deepEqual(review(), { approved: true });
   });
 
   it("stays fresh after commits inside the pipelines folder root", () => {
@@ -54,14 +54,14 @@ describe("approval freshness", () => {
       approvedEdit();
       onBase(change);
       git(root, "merge", "--quiet", "--no-edit", "main");
-      assert.deepEqual(review(), { lane: "default", approved: true });
+      assert.deepEqual(review(), { approved: true });
       assert.deepEqual(frontier(), ["complete"]);
     });
 
   it("stays fresh when the base branch moves and the tip has not merged it", () => {
     approvedEdit();
     onBase(() => writeFile("src/f.js", FUNCTIONS({ a: "return 0;" })));
-    assert.deepEqual(review(), { lane: "default", approved: true });
+    assert.deepEqual(review(), { approved: true });
   });
 
   it("goes stale after a conflicting merge's resolution", () => {
@@ -70,8 +70,8 @@ describe("approval freshness", () => {
     assert.throws(() => git(root, "merge", "--quiet", "--no-edit", "main"));
     writeFile("src/f.js", FUNCTIONS({ b: "return 2;" }));
     commitAll("resolve keeping ours");
-    assert.deepEqual(review(), { lane: "default", approved: false, "code-changed": true });
-    assert.deepEqual(frontier(), ["review default"]);
+    assert.deepEqual(review(), { approved: false, "code-changed": true });
+    assert.deepEqual(frontier(), ["review"]);
   });
 
   for (const [what, change] of [
@@ -85,8 +85,8 @@ describe("approval freshness", () => {
       approvedEdit();
       change();
       commitAll("implementer");
-      assert.deepEqual(review(), { lane: "default", approved: false, "code-changed": true });
-      assert.deepEqual(frontier(), ["review default"]);
+      assert.deepEqual(review(), { approved: false, "code-changed": true });
+      assert.deepEqual(frontier(), ["review"]);
     });
 
   // A change to a pipeline file after the approval: [what, change, the approval's stale inputs].
@@ -102,7 +102,7 @@ describe("approval freshness", () => {
       approvedEdit();
       change();
       commitAll("pipeline file");
-      assert.deepEqual(review(), stale ? { lane: "default", approved: false, stale } : { lane: "default", approved: true });
+      assert.deepEqual(review(), stale ? { approved: false, stale } : { approved: true });
     });
 
   it("prints the net change as <merge-base>..<tip> and the approval's reasons", () => {
@@ -114,7 +114,7 @@ describe("approval freshness", () => {
     commitAll("both");
     const lines = rp("check", abs(P(""))).split("\n");
     assert.ok(lines.includes(`net-change ${git(root, "rev-parse", "main").trim()}..${head()}`));
-    assert.ok(lines.includes(`review default stale ${INTENT} code`));
+    assert.ok(lines.includes(`review stale ${INTENT} code`));
   });
 
   it("uses the merge-base with the base branch config.json names", () => {
@@ -138,30 +138,30 @@ describe("approval freshness", () => {
     const path = approve();
     const { inputs } = JSON.parse(read(`certification/${path}.json`));
     write(`certification/${path}.json`, JSON.stringify({ inputs, "approved-commit": "1".repeat(40) }));
-    assert.deepEqual(review(), { lane: "default", approved: false });
-    assert.equal(rp("check", abs(P(""))).split("\n").find((line) => line.startsWith("review ")), "review default unapproved");
+    assert.deepEqual(review(), { approved: false });
+    assert.equal(rp("check", abs(P(""))).split("\n").find((line) => line.startsWith("review ")), "review unapproved");
     write(INTENT, `${read(INTENT)}Changed.\n`);
-    assert.deepEqual(review(), { lane: "default", approved: false });
+    assert.deepEqual(review(), { approved: false });
     assert.deepEqual(frontier(), [`respond spec`]);
   });
 
   it("without certification, is stale on each required input and its code is not judged", () => {
     pipeline(3);
     write("0-intent/proposal-1.md", later(DESIGN));
-    thread({ status: "approved", ...REVIEW() });
+    thread({ status: "approved", ...REVIEW });
     writeFile("src/app.js", "export const a = 9;\n");
     commitAll("approved, never landed");
-    assert.deepEqual(review(), { lane: "default", approved: false, stale: [INTENT, "0-intent/proposal-1.md"] });
+    assert.deepEqual(review(), { approved: false, stale: [INTENT, "0-intent/proposal-1.md"] });
   });
 
   it("stays fresh when merging the approved commit with the merge-base conflicts only inside the pipelines folder root", () => {
     approvedEdit();
     onBase(() => writeFile(P(NOTES), withFrontmatter({ status: "done" }, "\n# Notes the base holds\n")));
-    const { "approved-commit": reviewed } = JSON.parse(read("certification/threads/1-reviewer-default-implementer-implementation.md.json"));
+    const { "approved-commit": reviewed } = JSON.parse(read("certification/threads/1-reviewer-implementer-implementation.md.json"));
     const merged = spawnSync("git", ["merge-tree", "--write-tree", "--name-only", "--no-messages", reviewed, "main"], { cwd: root, encoding: "utf8" });
     assert.deepEqual([merged.status, merged.stdout.split("\n").slice(1).filter(Boolean)], [1, [P(NOTES)]]);
     git(root, "merge", "--quiet", "--no-edit", "-X", "ours", "main");
-    assert.deepEqual(review(), { lane: "default", approved: true });
+    assert.deepEqual(review(), { approved: true });
   });
 
   it("compares code outside the pipelines folder root that is the pipeline folder's parent, whatever .rp.md says", () => {
@@ -169,15 +169,15 @@ describe("approval freshness", () => {
     const files = { "config.json": '{"target-phase": 4, "base-branch": "main", "worktree-folder-root": ".worktrees"}\n', "0-intent/intent.md": "# I\n", "1-spec/spec.md": "# S\n" };
     for (const [rel, contents] of Object.entries(files)) writeFile(`work/pipes/demo/${rel}`, contents);
     const turn = commitAll("pipeline");
-    const approval = "work/pipes/demo/threads/1-reviewer-default-implementer-implementation.md";
-    writeFile(approval, withFrontmatter({ status: "approved", opener: "reviewer-default", recipient: "implementer", about: "implementation" }, `\n## reviewer-default — ${turn}\n`));
-    certifyAt(turn, "threads/1-reviewer-default-implementer-implementation.md", { folder: "work/pipes/demo" });
+    const approval = "work/pipes/demo/threads/1-reviewer-implementer-implementation.md";
+    writeFile(approval, withFrontmatter({ status: "approved", opener: "reviewer", recipient: "implementer", about: "implementation" }, `\n## reviewer — ${turn}\n`));
+    certifyAt(turn, "threads/1-reviewer-implementer-implementation.md", { folder: "work/pipes/demo" });
     writeFile("work/pipes/other.md", "inside the root\n");
     commitAll("inside");
-    const reviews = () => JSON.parse(rp("check", abs("work/pipes/demo"), "--json")).reviews;
-    assert.deepEqual(reviews(), [{ lane: "default", approved: true }]);
+    const verdict = () => JSON.parse(rp("check", abs("work/pipes/demo"), "--json")).review;
+    assert.deepEqual(verdict(), { approved: true });
     writeFile(".pipelines/x.md", "outside the root\n");
     commitAll("outside");
-    assert.deepEqual(reviews(), [{ lane: "default", approved: false, "code-changed": true }]);
+    assert.deepEqual(verdict(), { approved: false, "code-changed": true });
   });
 });

@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import {
   DESIGN, INTENT, NOTES, P, PIPELINE, REVIEW, SPEC, TO_OWNER, TO_SPEC, UPSTREAM,
-  abs, apply, certification, check, commitAll, commitIn, conventions, frontier, git, landRole, lane, laneWorktree, later, pipeline, read, root, run, thread, useRepo, withFrontmatter, write,
+  abs, apply, certification, check, commitAll, commitIn, conventions, frontier, git, landRole, later, pipeline, read, root, run, thread, useRepo, withFrontmatter, worktreeAt, write,
 } from "./fixture.mjs";
 
 const head = (at = root) => git(at, "rev-parse", "HEAD").trim();
 const id = (rel, at = "HEAD") => git(root, "rev-parse", `${at}:${P(rel)}`).slice(0, 12);
 const pin = (rel, at) => `${rel}@${id(rel, at)}`;
 const subjects = (...range) => git(root, "log", "--format=%s", ...range).split("\n").filter(Boolean);
-const candidate = (id, phase = "1-spec", name = "spec.md") => `${phase}/lanes/${id}/${name}`;
+const APPROVAL = "threads/1-reviewer-implementer-implementation.md";
+// The reviewer's review thread as it writes it in the review's worktree, with `status` and, under its heading, `body`.
+const reviewThread = (status, commit, body = "") => withFrontmatter({ status, ...REVIEW }, `\n## reviewer — ${commit}\n${body}`);
 // Everything a stopped landing leaves as it was: every ref, the pipeline worktree's status, and each certification.
 const untouched = () => [git(root, "for-each-ref", "--format=%(refname) %(objectname)"), git(root, "status", "--porcelain", "--untracked-files=all"),
   git(root, "ls-tree", "-r", "HEAD", "--", P("certification"))];
@@ -20,56 +23,63 @@ describe("rp land", () => {
   useRepo();
 
   describe("lands a turn", () => {
-    it("of a production lane: merges its branch, certifies its candidate at its turn commit, and commits", () => {
+    it("of the review: picks its commits after its review head onto the pipeline branch, none that built the review head", () => {
       conventions(LANDING);
-      pipeline(0, { lanes: [lane("spec-producer", "a")] });
-      const turn = head();
-      apply();
-      write(INTENT, `${read(INTENT)}Changed while the lane worked.\n`);
-      commitAll("the intent changes");
-      const work = commitIn(laneWorktree("demo-spec-a"), { [candidate("a")]: "# Candidate\n" }, "Add a candidate");
-      const before = head();
-      assert.equal(landRole("spec-producer-a"), "");
-      git(root, "merge-base", "--is-ancestor", work, "demo");
-      assert.deepEqual(subjects(`--first-parent`, `${before}..HEAD`), ["Certify spec lane a candidate (orchestrator)", "Merge spec lane a (orchestrator)"]);
-      assert.equal(read(candidate("a")), "# Candidate\n");
-      assert.deepEqual(certification(candidate("a")), { inputs: [pin(INTENT, turn)] });
-      assert.equal(git(root, "status", "--porcelain", "--untracked-files=all"), "");
-      assert.deepEqual(check().phases[0].lanes, [{ lane: "a", path: candidate("a"), state: "stale", stale: [INTENT] }]);
-    });
-
-    it("of a review lane: picks its commits after its review head onto the pipeline branch, none that built the review head", () => {
       pipeline(3);
       apply();
-      const wt = laneWorktree("demo-review-default"), change = head(wt);
-      const path = "threads/1-reviewer-default-implementer-implementation.md";
-      commitIn(wt, { [path]: withFrontmatter({ status: "approved", ...REVIEW() }, `\n## reviewer-default — ${change}\n\nMerge it.\n\nEvidence:\n\n- \`threads/1-reviewer-default-implementer-implementation/1/run.log\`\n`), "threads/1-reviewer-default-implementer-implementation/1/run.log": "passed\n" }, "Approve");
+      const wt = worktreeAt("demo-review"), change = head(wt);
+      const log = "threads/1-reviewer-implementer-implementation/1/run.log";
+      commitIn(wt, { [APPROVAL]: reviewThread("approved", change, `\nMerge it.\n\nEvidence:\n\n- \`${log}\`\n`), [log]: "passed\n" }, "Approve");
       const before = head();
-      assert.equal(landRole("reviewer-default"), "hook phase-completed 4\n");
-      assert.deepEqual(subjects(`${before}..HEAD`), ["Certify review lane default approval", "Approve"]);
-      assert.deepEqual(certification(path), { inputs: [pin(INTENT, change)], "approved-commit": git(root, "rev-parse", "HEAD^").trim() });
+      assert.equal(landRole("reviewer"), "hook phase-completed 4\n");
+      assert.deepEqual(subjects(`${before}..HEAD`), ["Certify review approval (orchestrator)", "Approve"]);
+      assert.deepEqual(certification(APPROVAL), { inputs: [pin(INTENT, change)], "approved-commit": git(root, "rev-parse", "HEAD^").trim() });
       assert.deepEqual(subjects(`${before}..HEAD`).filter((subject) => subject.startsWith("rp review")), []);
-      assert.deepEqual(check().reviews, [{ lane: "default", approved: true }]);
-      assert.equal(read("threads/1-reviewer-default-implementer-implementation/1/run.log"), "passed\n");
+      assert.deepEqual(check().review, { approved: true });
+      assert.equal(read(log), "passed\n");
     });
 
-    it("of a consolidation in the pipeline worktree: certifies the artifact at the turn commit, pinning the intent and the later inputs targeting it there", () => {
-      conventions(LANDING);
-      pipeline(0, { lanes: [lane("spec-producer", "a")] });
+    it("of the review taken while the pipeline branch moves: picks its commit onto the branch as it is, its worktree left as it was", () => {
+      pipeline(3);
       apply();
-      commitIn(laneWorktree("demo-spec-a"), { [candidate("a")]: "# Candidate\n" }, "Add a candidate");
-      landRole("spec-producer-a");
+      const wt = worktreeAt("demo-review"), change = head(wt);
+      write("notes.txt", "more\n");
+      commitAll("the pipeline branch moves");
+      const work = commitIn(wt, { [APPROVAL]: reviewThread("open", "abc1234") }, "Open a review thread");
+      const before = head();
+      assert.equal(landRole("reviewer"), "");
+      assert.deepEqual(subjects(`--first-parent`, `${before}..HEAD`), ["Open a review thread"]);
+      assert.deepEqual([head(wt), git(wt, "rev-parse", "HEAD^").trim()], [work, change]);
+      assert.equal(git(root, "status", "--porcelain", "--untracked-files=all"), "");
+    });
+
+    it("of a producer in the pipeline worktree: certifies the artifact at the turn commit, pinning the intent and the later inputs targeting it there, and commits", () => {
+      conventions(LANDING);
+      pipeline(0);
       write("0-intent/constraint-1.md", later(SPEC));
       write("0-intent/proposal-2.md", later(DESIGN));
       commitAll("later inputs");
       const turn = head();
       apply();
       write(SPEC, "# Spec\n");
-      commitAll("Consolidate the spec (spec-producer)");
+      commitAll("Add the spec (spec-producer)");
       assert.equal(landRole("spec-producer"), "hook phase-completed 1\n");
       assert.deepEqual(certification(SPEC), { inputs: [pin("0-intent/constraint-1.md", turn), pin(INTENT, turn)] });
       assert.deepEqual([subjects("-1"), git(root, "status", "--porcelain", "--untracked-files=all")], [["Certify spec (orchestrator)"], ""]);
       assert.equal(check().phases[0].state, "fresh");
+    });
+
+    it("at its turn commit, not at the tip: an input changed while the role worked leaves the artifact stale", () => {
+      pipeline(0);
+      const turn = head();
+      apply();
+      write(INTENT, `${read(INTENT)}Changed while the producer worked.\n`);
+      commitAll("the intent changes");
+      write(SPEC, "# Spec\n");
+      commitAll("Add the spec");
+      assert.equal(landRole("spec-producer"), "");
+      assert.deepEqual(certification(SPEC), { inputs: [pin(INTENT, turn)] });
+      assert.deepEqual([check().phases[0].state, check().phases[0].stale], ["stale", [INTENT]]);
     });
 
     it("of each role a malformed thread woke in the pipeline worktree: each one's artifact at its turn commit", () => {
@@ -102,17 +112,6 @@ describe("rp land", () => {
         commitAll("revise");
         landRole(owner);
         assert.deepEqual(certification(rel).inputs, [...UPSTREAM[rel].map((path) => pin(path, at)), pin("0-intent/constraint-1.md", turn)].sort());
-      });
-
-    for (const [rel, upTo, profile, target] of [[candidate("a"), 0, "spec-producer", SPEC], [candidate("a", "2-design-doc", "design-doc.md"), 1, "design-doc-producer", DESIGN]])
-      it(`certifying ${rel} with its artifact's upstream artifacts alone, not the later inputs targeting its artifact`, () => {
-        pipeline(upTo, { lanes: [lane(profile, "a")] });
-        write("0-intent/constraint-1.md", later(target));
-        const turn = commitAll("a later input");
-        apply();
-        commitIn(laneWorktree(`demo-${target === SPEC ? "spec" : "design-doc"}-a`), { [rel]: "# Candidate\n" }, "Add a candidate");
-        landRole(`${profile}-a`);
-        assert.deepEqual(certification(rel).inputs, UPSTREAM[target].map((path) => pin(path, turn)));
       });
 
     it("that left its artifact unchanged, making the artifact fresh at the inputs the turn read", () => {
@@ -152,36 +151,36 @@ describe("rp land", () => {
     });
 
     it("with each commit's subject alone without a landing commit template", () => {
-      pipeline(0, { lanes: [lane("spec-producer", "a")] });
+      pipeline(0);
       apply();
-      commitIn(laneWorktree("demo-spec-a"), { [candidate("a")]: "# Candidate\n" }, "Add a candidate");
+      write(SPEC, "# Spec\n");
+      commitAll("Add the spec");
       const before = head();
-      landRole("spec-producer-a");
-      assert.deepEqual(subjects(`--first-parent`, `${before}..HEAD`), ["Certify spec lane a candidate", "Merge spec lane a"]);
+      landRole("spec-producer");
+      assert.deepEqual(subjects(`${before}..HEAD`), ["Certify spec"]);
     });
   });
 
   describe("prints the phases its landing made complete", () => {
-    it("for a consolidation that makes the spec fresh, phase 1, and for a production lane while the artifact is missing, none", () => {
-      pipeline(0, { lanes: [lane("spec-producer", "a")] });
-      apply();
-      commitIn(laneWorktree("demo-spec-a"), { [candidate("a")]: "# Candidate\n" }, "Add a candidate");
-      assert.equal(landRole("spec-producer-a"), "");
+    it("for a producer's turn that makes the spec fresh, phase 1", () => {
+      pipeline(0);
       apply();
       write(SPEC, "# Spec\n");
-      commitAll("Consolidate the spec");
+      commitAll("Add the spec");
       assert.equal(landRole("spec-producer"), "hook phase-completed 1\n");
     });
 
-    it("for one review lane's approval while another is not approved, none, and for the last one's, phase 4", () => {
-      pipeline(3, { lanes: [lane("reviewer", "a"), lane("reviewer", "b")] });
+    it("for a review thread the review leaves open, none, and for its approval, phase 4", () => {
+      pipeline(3);
       apply();
-      const approve = (laneId, n) => {
-        const wt = laneWorktree(`demo-review-${laneId}`);
-        commitIn(wt, { [`threads/${n}-reviewer-${laneId}-implementer-implementation.md`]: withFrontmatter({ status: "approved", ...REVIEW(laneId) }, `\n## reviewer-${laneId} — ${head(wt)}\n`) }, "Approve");
-        return landRole(`reviewer-${laneId}`);
-      };
-      assert.deepEqual([approve("a", 1), approve("b", 1)], ["", "hook phase-completed 4\n"]);
+      const wt = worktreeAt("demo-review");
+      commitIn(wt, { [APPROVAL]: reviewThread("open", head(wt)) }, "Review");
+      assert.equal(landRole("reviewer"), "");
+      write(APPROVAL, `${read(APPROVAL)}\n## implementer — ${head()}\n\nAnswered.\n`);
+      commitAll("answer");
+      apply();
+      commitIn(wt, { [APPROVAL]: reviewThread("approved", head(wt)) }, "Approve");
+      assert.equal(landRole("reviewer"), "hook phase-completed 4\n");
     });
 
     it("for the spec-producer's answer to the implementer's thread, the spec unchanged and notes.md not done, phases 1 and 2", () => {
@@ -207,28 +206,28 @@ describe("rp land", () => {
 
   describe("stops, landing nothing", () => {
     it("on a role whose branch lacks its turn commit, naming its worktree", () => {
-      pipeline(0, { lanes: [lane("spec-producer", "a")] });
+      pipeline(3);
       apply();
-      const wt = laneWorktree("demo-spec-a");
+      const wt = worktreeAt("demo-review");
       git(wt, "reset", "--quiet", "--hard", "main");
       const before = untouched();
-      const out = run("land", abs(PIPELINE), "--role", "spec-producer-a");
+      const out = run("land", abs(PIPELINE), "--role", "reviewer");
       assert.equal(out.status, 1);
-      assert.match(out.stderr, new RegExp(`^rp: land: ${wt}: demo-spec-a does not hold the turn commit [0-9a-f]{40}$`, "m"));
+      assert.match(out.stderr, new RegExp(`^rp: land: ${wt}: demo-review does not hold the turn commit [0-9a-f]{40}$`, "m"));
       assert.deepEqual(untouched(), before);
     });
 
-    // [what, the lane, the phase it starts at, its role, its branch, the file and its contents, the reason]
+    // [what, the phase it starts at, its role, its worktree's branch, the file and its contents, the reason]
     const rejections = [
-      ["a candidate with frontmatter", [lane("spec-producer", "a")], 0, "spec-producer-a", "demo-spec-a", candidate("a"), withFrontmatter({ status: "done" }, "# a\n"), "carries no frontmatter"],
-      ["a review thread with status pending", [lane("reviewer", "a")], 3, "reviewer-a", "demo-review-a", "threads/1-reviewer-a-implementer-implementation.md",
-        withFrontmatter({ status: "pending", ...REVIEW("a") }, "\n## reviewer-a — abc1234\n"), "status must be one of open | approved | resolved | withdrawn | escalated | answered"],
+      ["a spec with frontmatter", 0, "spec-producer", "demo", SPEC, withFrontmatter({ status: "done" }, "# a\n"), "carries no frontmatter"],
+      ["a review thread with status pending", 3, "reviewer", "demo-review", APPROVAL,
+        reviewThread("pending", "abc1234"), "status must be one of open | approved | resolved | withdrawn | escalated | answered"],
     ];
-    for (const [what, lanes, upTo, role, branch, file, contents, reason] of rejections)
+    for (const [what, upTo, role, branch, file, contents, reason] of rejections)
       it(`on ${what} the turn brings, naming it with the reason rp check gives`, () => {
-        pipeline(upTo, { lanes });
+        pipeline(upTo);
         apply();
-        const wt = laneWorktree(branch);
+        const wt = branch === "demo" ? realpathSync(root) : worktreeAt(branch);
         commitIn(wt, { [file]: contents }, "turn");
         const before = untouched();
         const out = run("land", abs(PIPELINE), "--role", role);
@@ -238,44 +237,48 @@ describe("rp land", () => {
       });
 
     it("on a landing after which rp check could not read the pipeline", () => {
-      pipeline(0, { lanes: [lane("spec-producer", "a")] });
+      pipeline(0);
       apply();
-      const config = read("config.json").replace('"base-branch": "main"', '"base-branch": "missing-base"');
-      commitIn(laneWorktree("demo-spec-a"), { [candidate("a")]: "# Candidate\n", "config.json": config }, "turn");
+      // The turn commits a configuration naming no base branch, which the working tree's copy does not show.
+      const config = read("config.json");
+      write(SPEC, "# Spec\n");
+      write("config.json", config.replace('"base-branch": "main"', '"base-branch": "missing-base"'));
+      commitAll("turn");
+      write("config.json", config);
       const before = untouched();
-      const out = run("land", abs(PIPELINE), "--role", "spec-producer-a");
+      const out = run("land", abs(PIPELINE), "--role", "spec-producer");
       assert.deepEqual([out.status, out.stdout], [1, ""]);
       assert.match(out.stderr, /^rp: base-branch does not resolve to a commit: missing-base$/m);
       assert.deepEqual(untouched(), before);
     });
 
-    it("on a review lane's merge commit, which a pick cannot bring", () => {
+    it("on the review's merge commit, which a pick cannot bring", () => {
       pipeline(3);
       apply();
-      const wt = laneWorktree("demo-review-default");
+      const wt = worktreeAt("demo-review");
       git(wt, "checkout", "--quiet", "-b", "side");
-      commitIn(wt, { "threads/1-reviewer-default-implementer-implementation.md": withFrontmatter({ status: "open", ...REVIEW() }, "\n## reviewer-default — abc1234\n\nFindings.\n") }, "side");
-      git(wt, "checkout", "--quiet", "demo-review-default");
+      commitIn(wt, { [APPROVAL]: reviewThread("open", "abc1234", "\nFindings.\n") }, "side");
+      git(wt, "checkout", "--quiet", "demo-review");
       git(wt, "merge", "--quiet", "--no-ff", "-m", "merge side", "side");
       const merge = head(wt);
-      assert.ok(run("next", abs(PIPELINE)).stdout.split("\n").includes("land reviewer-default"));
+      assert.ok(run("next", abs(PIPELINE)).stdout.split("\n").includes("land reviewer"));
       const before = untouched();
-      const out = run("land", abs(PIPELINE), "--role", "reviewer-default");
+      const out = run("land", abs(PIPELINE), "--role", "reviewer");
       assert.equal(out.status, 1);
-      assert.match(out.stderr, new RegExp(`^rp: land: ${wt}: demo-review-default holds the merge commit ${merge}, which landing cannot pick`, "m"));
+      assert.match(out.stderr, new RegExp(`^rp: land: ${wt}: demo-review holds the merge commit ${merge}, which landing cannot pick`, "m"));
       assert.deepEqual(untouched(), before);
     });
 
     it("on a landing that conflicts", () => {
-      pipeline(0, { lanes: [lane("spec-producer", "a")] });
+      pipeline(3);
       apply();
-      commitIn(laneWorktree("demo-spec-a"), { [candidate("a")]: "# The lane's\n" }, "candidate");
-      write(candidate("a"), "# Another\n");
+      commitIn(worktreeAt("demo-review"), { [APPROVAL]: reviewThread("open", "abc1234", "\nThe review's.\n") }, "review");
+      write(APPROVAL, reviewThread("open", "abc1234", "\nAnother.\n"));
       commitAll("the same path on the pipeline branch");
       const before = untouched();
-      const out = run("land", abs(PIPELINE), "--role", "spec-producer-a");
+      const out = run("land", abs(PIPELINE), "--role", "reviewer");
       assert.equal(out.status, 1);
-      assert.match(out.stderr, new RegExp(`^rp: land: ${laneWorktree("demo-spec-a")}: landing demo-spec-a conflicts on ${P(candidate("a")).replaceAll(".", "\\.")}$`, "m"));
+      assert.match(out.stderr, new RegExp(`^rp: land: ${worktreeAt("demo-review")}: landing demo-review conflicts on ${P(APPROVAL).replaceAll(".", "\\.")}$`, "m"));
       assert.deepEqual(untouched(), before);
     });
   });

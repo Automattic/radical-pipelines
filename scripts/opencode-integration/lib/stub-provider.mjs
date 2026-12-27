@@ -42,6 +42,9 @@ function decodeNativeDirective(payload) {
   return JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
 }
 
+/** The models the stub serves: the one checks run sessions on, and another a session can name for its subagent. */
+export const STUB_MODELS = ["stub-model", "stub-helper-model"];
+
 /** Text returned for any turn that carries no (or an already-answered) directive. */
 export const PLAIN_REPLY_TEXT = "RP_STUB_TURN_COMPLETE";
 
@@ -85,6 +88,23 @@ function lastUserText(messages) {
   return "";
 }
 
+/** The text of every message of `role` in one recorded chat request. */
+export function roleText(chatRequest, role) {
+  return chatRequest.messages
+    .filter((message) => message.role === role)
+    .map((message) =>
+      typeof message.content === "string"
+        ? message.content
+        : (message.content ?? []).map((part) => part.text ?? "").join("\n"),
+    )
+    .join("\n");
+}
+
+/** The agent-turn request (tools offered) carrying `nonce` in its user text. */
+export function turnRequest(chatRequests, nonce) {
+  return chatRequests.find((chatRequest) => chatRequest.tools.length > 0 && roleText(chatRequest, "user").includes(nonce));
+}
+
 /**
  * Start the stub provider.
  *
@@ -107,7 +127,7 @@ export function startStubProvider({ port }) {
         res.end(
           JSON.stringify({
             object: "list",
-            data: [{ id: "stub-model", object: "model", owned_by: "rp-integration-stub" }],
+            data: STUB_MODELS.map((id) => ({ id, object: "model", owned_by: "rp-integration-stub" })),
           }),
         );
         return;
@@ -127,7 +147,7 @@ export function startStubProvider({ port }) {
       }
 
       const text = lastUserText(parsed.messages ?? []);
-      chatRequests.push({ messages: parsed.messages ?? [], tools: parsed.tools ?? [] });
+      chatRequests.push({ model: parsed.model, messages: parsed.messages ?? [], tools: parsed.tools ?? [] });
 
       // A driven turn reaches this provider more than once: opencode also
       // generates the session title from the same user text, on a request
@@ -199,8 +219,8 @@ export function startStubProvider({ port }) {
         // Mode's `execute` wrapper.
         offeredToolNames: () => new Set(offeredToolNames),
         // Every chat request this stub has received, in arrival order, with
-        // the messages and tools opencode sent — the evidence of what the
-        // model was actually given on a turn.
+        // the model asked for and the messages and tools opencode sent — the
+        // evidence of what a turn ran on and was actually given.
         chatRequests: () => [...chatRequests],
         close: () => new Promise((r) => server.close(() => r())),
       });

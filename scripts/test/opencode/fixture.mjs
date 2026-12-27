@@ -15,12 +15,25 @@ function freshDir() {
 
 /**
  * Build a minimal fake opencode `ctx` matching the plugin ctx surface the
- * plugin uses (`skill`, `session`), recording skill registrations and hooks.
+ * plugin uses (`skill`, `session`, `tool`, `event`), recording skill
+ * registrations and hooks. `emit(event)` gives its subscribers an event.
  */
 function createFakeCtx() {
   const addedSkills = [];
   const hooks = new Map();
   let hookDisposals = 0;
+  const subscribers = new Set();
+
+  // Matches the real hook contract: registers a hook by name and resolves to
+  // a disposable Registration.
+  async function hook(name, callback) {
+    hooks.set(name, callback);
+    return {
+      dispose: async () => {
+        hookDisposals += 1;
+      },
+    };
+  }
 
   const ctx = {
     skill: {
@@ -35,16 +48,30 @@ function createFakeCtx() {
         fn(api);
       },
     },
-    session: {
-      // Matches the real ctx.session.hook contract: registers a model hook
-      // by name and resolves to a disposable Registration.
-      async hook(name, callback) {
-        hooks.set(name, callback);
-        return {
-          dispose: async () => {
-            hookDisposals += 1;
-          },
+    session: { hook },
+    tool: { hook },
+    event: {
+      async *subscribe({ signal, types }) {
+        const queue = [];
+        let wake = () => {};
+        const subscriber = (event) => {
+          if (types.includes(event.type)) {
+            queue.push(event);
+            wake();
+          }
         };
+        subscribers.add(subscriber);
+        signal.addEventListener("abort", () => wake());
+        while (!signal.aborted) {
+          if (queue.length) {
+            yield queue.shift();
+          } else {
+            await new Promise((resolve) => {
+              wake = resolve;
+            });
+          }
+        }
+        subscribers.delete(subscriber);
       },
     },
   };
@@ -53,6 +80,7 @@ function createFakeCtx() {
     ctx,
     addedSkills,
     hooks,
+    emit: (event) => subscribers.forEach((subscriber) => subscriber(event)),
     get hookDisposals() {
       return hookDisposals;
     },

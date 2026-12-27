@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { DESIGN, NOTES, REVIEW, SPEC, TO_DESIGN, TO_SPEC, approve, check, commitAll, lane, pipeline, remove, revise, thread, useRepo, withFrontmatter, write } from "./fixture.mjs";
+import { DESIGN, NOTES, REVIEW, SPEC, TO_DESIGN, TO_SPEC, approve, check, commitAll, pipeline, remove, revise, thread, useRepo, withFrontmatter, write } from "./fixture.mjs";
 
 const complete = () => check().complete;
 
@@ -17,14 +17,13 @@ describe("complete phases", () => {
     ["the design doc fresh above a stale spec", () => { pipeline(2); write("0-intent/intent.md", "---\nissue: 7\n---\n\n# Intent\n\nChanged.\n"); }, []],
     ["the spec and the design doc fresh, a thread awaiting the design-doc-producer", () => { pipeline(2); thread(TO_DESIGN); }, [1]],
     ["notes.md fresh but not done", () => { pipeline(2); write(NOTES, withFrontmatter({ status: "in progress" }, "\n# Notes\n")); revise(NOTES, ""); }, [1, 2]],
-    ["notes.md done and fresh, no review lane approved", () => pipeline(3), [1, 2, 3]],
-    ["notes.md done, a thread awaiting the implementer", () => { pipeline(3); thread(REVIEW()); }, [1, 2]],
-    ["every review lane approved", () => { pipeline(3); approve(); }, [1, 2, 3, 4]],
-    ["one of two review lanes approved", () => { pipeline(3, { lanes: [lane("reviewer", "a"), lane("reviewer", "b")] }); approve("a"); }, [1, 2, 3]],
-    ["every review lane approved, a thread awaiting a reviewer", () => {
+    ["notes.md done and fresh, the review not approved", () => pipeline(3), [1, 2, 3]],
+    ["notes.md done, a thread awaiting the implementer", () => { pipeline(3); thread(REVIEW); }, [1, 2]],
+    ["the review approved", () => { pipeline(3); approve(); }, [1, 2, 3, 4]],
+    ["the review approved, a thread awaiting the reviewer", () => {
       pipeline(3);
-      approve("default", 2);
-      thread({ n: 1, ...REVIEW(), messages: [["reviewer-default", "aaaaaaa"], ["implementer", "bbbbbbb"]] });
+      approve(2);
+      thread({ n: 1, ...REVIEW, messages: [["reviewer", "aaaaaaa"], ["implementer", "bbbbbbb"]] });
     }, [1, 2, 3]],
     ["phases beyond the target", () => pipeline(3, { targetPhase: 2 }), [1, 2]],
     ["the spec missing below a fresh design doc", () => { pipeline(2); remove(SPEC); commitAll("spec removed"); }, []],

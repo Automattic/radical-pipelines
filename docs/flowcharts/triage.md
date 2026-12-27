@@ -27,7 +27,7 @@ flowchart TD
     R6 --> GROUP
     R7 --> GROUP
     GROUP --> NEED{"Writes an intent, constraint, or proposal; no config.json or the request changes it; or a question left open?"}
-    NEED -->|Yes| CONFIRM["In one message: each route and why; the text to write; the configuration — target, lanes, each profile's models, and its guardrails and resources; what a lane change does to the tree; and the open questions. Revise until the owner confirms"]
+    NEED -->|Yes| CONFIRM["In one message: each route and why; the text to write; the configuration — target, each council's members, the models of each profile, member, and secretary, and each profile's guardrails and resources; and the open questions. Revise until the owner confirms"]
     NEED -->|No| BEGIN
     CONFIRM --> BEGIN
     BEGIN["Start the run: write the pipeline configuration to a file; fire the before- hooks; rp start --apply creates the pipeline branch and worktree this machine lacks and writes config.json; fire the after- hooks"] --> PREP{"Prepare every route of the run"}

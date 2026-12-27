@@ -1,0 +1,31 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/council-wait.sh\"", "timeout": 14400 }]
+      },
+      {
+        "matcher": "TaskStop",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/council-turn.mjs\"", "timeout": 30 }]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "matcher": "^radical-pipelines:",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/council-turn.mjs\"", "timeout": 30 }]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^radical-pipelines:",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/council-turn.mjs\"", "timeout": 30 }]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/council-turn.mjs\"", "timeout": 30 }]
+      }
+    ]
+  }
+}

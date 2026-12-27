@@ -24,7 +24,7 @@ describe("a base branch that conflicts with the tip", () => {
   it("makes notes.md stale on the paths that conflict, and wakes the implementer before any review", () => {
     conflicting();
     approve();
-    assert.deepEqual(implementation(), { phase: 3, artifact: "implementation", path: NOTES, state: "stale", stale: [], "base-conflicts": ["src/app.js"], lanes: [] });
+    assert.deepEqual(implementation(), { phase: 3, artifact: "implementation", path: NOTES, state: "stale", stale: [], "base-conflicts": ["src/app.js"] });
     assert.deepEqual(check().frontier, [{ action: "respond", target: "implementation", threads: [], changed: [], "base-conflicts": ["src/app.js"] }]);
     assert.deepEqual(check().complete, [1, 2]);
     assert.ok(rp("check", abs(PIPELINE)).split("\n").includes("artifact implementation stale base"));
@@ -45,7 +45,7 @@ describe("a base branch that conflicts with the tip", () => {
     writeFile("src/app.js", "export const a = 4;\n");
     commitAll("resolve");
     assert.equal(implementation().state, "fresh");
-    assert.deepEqual(frontier(), ["review default"]);
+    assert.deepEqual(frontier(), ["review"]);
   });
 
   it("names the path of a conflict that leaves no file unmerged", () => {

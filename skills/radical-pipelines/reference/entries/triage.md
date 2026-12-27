@@ -38,14 +38,13 @@ Group the routed statements by pipeline; each group is one run.
 
 A run needs the owner's confirmation when it writes an intent, constraint, or proposal, its pipeline has no `config.json` or the request changes it, or steps 1 to 3 left a question open. Every other run starts under its `config.json` without one.
 
-For the runs that need it, propose each run's configuration: its current `config.json`, else the **Lanes** and **Models** defaults (`../conventions/lanes.md`, `../conventions/models.md`). In one message, give:
+For the runs that need it, propose each run's configuration: its current `config.json`, else the **Councils** and **Models** defaults (`../conventions/councils.md`, `../conventions/models.md`). In one message, give:
 
 - each route and why — or, when no predicate decides, the one deciding question;
 - the text of each intent, constraint, or proposal you will write;
-- the configuration to confirm or change: target phase in plain language without phase numbers, and lanes;
-- each profile's and lane's model and subagent model;
+- the configuration to confirm or change: target phase in plain language without phase numbers, and each council's members in order, saying what the order decides (`../conventions/councils.md`);
+- each profile's and member's model and subagent model, saying which subagent models your tool cannot give a role (`tools/<tool>.md` § Models), and the secretary's model;
 - under each profile, the name of each guardrail and resource the run will carry for it;
-- what a lane change does to the tree: a dropped production lane's folder is removed;
 - the questions steps 1 to 3 left open.
 
 Revise and reconfirm until the owner confirms.
@@ -77,7 +76,7 @@ Then prepare each route in the pipeline worktree:
 1. Modify the issue (`manage-issues.md`).
 2. Re-synthesize `intent.md` (`intent-format.md`) and commit it.
 
-Last, commit `config.json` per the **Commit format** convention; a new pipeline commits it with its intent.
+Last, commit `config.json` per the **Commit format** convention; a new pipeline commits it with its intent. When the turn record names an open round (`../run/state.md` § Names) and its council keeps its members, tell the owner that the round finishes on what it read and that the council's next round reads what you prepared.
 
 ### 6. Run
 

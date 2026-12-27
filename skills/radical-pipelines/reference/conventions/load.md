@@ -25,14 +25,14 @@ Find the repository's main root, even when running inside a worktree. Read:
 | Guardrails             | Rules roles must satisfy                                                                                                                                                                                                                                                                              | No       |
 | Resources              | What roles have available and how to use it                                                                                                                                                                                                                                                           | No       |
 | Lifecycle hooks        | Instructions run at defined moments                                                                                                                                                                                                                                                                   | No       |
-| Lanes                  | The lanes each profile runs and their briefs (`lanes.md`)                                                                                                                                                                                                                                             | No       |
-| Models                 | The model and subagent model of each profile and lane (`models.md`)                                                                                                                                                                                                                                   | No       |
+| Councils               | The members of the spec, design doc, and review councils, and their briefs (`councils.md`)                                                                                                                                                                                                            | No       |
+| Models                 | The model and subagent model of each profile and council member, and the secretary's model (`models.md`)                                                                                                                                                                                              | No       |
 | Variables              | Placeholders the guardrail, resource, commit-format, and brief texts use, each a template over the pipeline facts (`../../scripts/README.md` § Placeholders)                                                                                                                                            | No       |
 | Health monitoring      | Interval and stall threshold overriding the health loop's defaults (`health-monitoring.md`)                                                                                                                                                                                                           | No       |
 
 ## Conventions version
 
-`.rp.md`'s frontmatter records the conventions version in `conventions`. The current version is 8, written as the line `conventions: 8`.
+`.rp.md`'s frontmatter records the conventions version in `conventions`. The current version is 9, written as the line `conventions: 9`.
 
 - Equal: check completeness.
 - Absent or older: read `setup.md` § Migration. An absent `.rp.md` uses Fresh setup.
